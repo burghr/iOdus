@@ -641,6 +641,23 @@ enum GameConfig {
         return name
     }
 
+    /// The `Version` attribute of `<Identity>` in MicrosoftGame.Config, when present.
+    static func version(in gameFolder: URL) -> String? {
+        guard let file = configFile(in: gameFolder),
+              let data = FileManager.default.contents(atPath: file.path) else { return nil }
+        return version(fromConfig: data)
+    }
+
+    static func version(fromConfig data: Data) -> String? {
+        let delegate = ExecutableParser()
+        let parser = XMLParser(data: data)
+        parser.delegate = delegate
+        parser.parse()
+        guard let version = delegate.version?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !version.isEmpty else { return nil }
+        return version
+    }
+
     /// A relative path without "..", so that a config cannot point outside the game.
     static func isSafeRelativePath(_ name: String) -> Bool {
         let parts = name.split(whereSeparator: { $0 == "\\" || $0 == "/" })
@@ -650,11 +667,15 @@ enum GameConfig {
 
     private final class ExecutableParser: NSObject, XMLParserDelegate {
         var executables: [(name: String?, id: String?)] = []
+        var version: String?
 
         func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?,
                     qualifiedName qName: String?, attributes: [String: String] = [:]) {
-            guard elementName == "Executable" else { return }
-            executables.append((attributes["Name"], attributes["Id"]))
+            if elementName == "Identity", version == nil {
+                version = attributes["Version"]
+            } else if elementName == "Executable" {
+                executables.append((attributes["Name"], attributes["Id"]))
+            }
         }
     }
 }

@@ -373,6 +373,7 @@ struct RootContent: View {
             let row = GameSettingsRow(rawValue: model.gameSettingsIndex)
             let action = switch row {
             case .runtime, .showInFinder: "Open"
+            case .checkUpdates: "Check"
             case .uninstall: "Uninstall"
             default: "Change"
             }

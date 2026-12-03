@@ -58,6 +58,7 @@ struct InstallPrompt: Equatable {
     enum Stage: Equatable {
         case loading
         case ready(InstallChoice)
+        case update(InstallChoice)                        // 0 = Update, 1 = Cancel
         case failed(String)
         case saveConflict(local: Date?, cloud: Date?)   // Not an install: choose a save before Play
         case restoreBackup(SaveBackup)                  // 0 = Restore, 1 = Cancel
@@ -222,6 +223,10 @@ final class AppModel: ObservableObject {
     let updateChecker = UpdateChecker()
     @Published var appUpdate: AppUpdateState = .idle
     var updateTimer: Timer?
+    @Published var gameUpdates: [String: GameUpdate] = [:]
+    @Published var checkingGameUpdates = false
+    private var announcedGameUpdates: [String: String] = [:]
+    private var resolvedPackageMetadata: [String: StorePackageMetadata] = [:]
 
     let shortcuts = Shortcut.all
     let libraryColumns = 6
@@ -594,6 +599,7 @@ final class AppModel: ObservableObject {
             LibraryCache(account: name, games: games).save(to: libraryCacheFile)
             startMessagePolling()
             startUpdateChecks()
+            Task { await checkGameUpdates() }
         } catch {
             // Without internet: show the library of the last online session.
             // A sign-in that Microsoft refuses stays an error.
@@ -907,8 +913,23 @@ final class AppModel: ObservableObject {
         downloadTasks = downloads.tasks
         downloadIndex = min(downloadIndex, max(0, downloadTasks.count - 1))
         for i in games.indices {
-            let state = downloads.installState(for: games[i].id)
+            let id = games[i].id
+            let state = downloads.installState(for: id)
             if games[i].installState != state { games[i].installState = state }
+            if let update = gameUpdates[id] {
+                if let install = downloads.installs[id] {
+                    let meta = StorePackageMetadata(productId: id, contentId: update.choice.contentId,
+                                                    packageId: update.packageId, wuBundleId: update.wuBundleId,
+                                                    lastModified: update.lastModified)
+                    if !GameUpdateChecker.isUpdateAvailable(install: install,
+                                                            latestContentId: update.choice.contentId,
+                                                            storeMeta: meta) {
+                        gameUpdates[id] = nil
+                    }
+                } else {
+                    gameUpdates[id] = nil
+                }
+            }
         }
     }
 
@@ -922,9 +943,15 @@ final class AppModel: ObservableObject {
             .replacingOccurrences(of: FileManager.default.homeDirectoryForCurrentUser.path, with: "~")
         prompt.freeBytes = Bytes.freeSpace(at: downloads.installRoot)
         installPrompt = prompt
+        let catalog = Catalog(session: ImageStore.shared.session)
         Task {
             do {
-                let plan = try await cli.resolvePackage(game.id, market: market)
+                async let planTask = cli.resolvePackage(game.id, market: market)
+                async let metaTask = try? catalog.packageMetadata(ids: [game.id], market: market)
+                let plan = try await planTask
+                if let meta = (await metaTask)?[game.id.uppercased()] {
+                    resolvedPackageMetadata[game.id] = meta
+                }
                 guard installPrompt?.game.id == game.id else { return }
                 if let choice = plan.gameChoice {
                     installPrompt?.stage = .ready(choice)
@@ -968,13 +995,137 @@ final class AppModel: ObservableObject {
             }
             return
         }
-        guard prompt.focus == 0, case .ready(let choice) = prompt.stage else {
+        guard prompt.focus == 0 else {
             installPrompt = nil
             return
         }
-        installPrompt = nil
-        downloads.enqueue(game: prompt.game, choice: choice)
-        showToast("\(prompt.game.title) is in the download queue.")
+        switch prompt.stage {
+        case .ready(let choice):
+            let meta = resolvedPackageMetadata[prompt.game.id]
+            installPrompt = nil
+            downloads.enqueue(game: prompt.game, choice: choice,
+                              packageId: meta?.packageId, wuBundleId: meta?.wuBundleId)
+            showToast("\(prompt.game.title) is in the download queue.")
+        case .update(let choice):
+            let update = gameUpdates[prompt.game.id]
+            installPrompt = nil
+            downloads.enqueueUpdate(game: prompt.game, choice: choice,
+                                    packageId: update?.packageId, wuBundleId: update?.wuBundleId)
+            showToast("\(prompt.game.title) update is in the download queue.")
+        default:
+            installPrompt = nil
+        }
+    }
+
+    func availableUpdate(for game: Game) -> InstallChoice? {
+        guard game.installState == .installed else { return nil }
+        return gameUpdates[game.id]?.choice
+    }
+
+    func installedVersion(for game: Game) -> String? {
+        guard let path = downloads.installs[game.id]?.path else { return nil }
+        return GameConfig.version(in: URL(fileURLWithPath: path))
+    }
+
+    /// Checks installed games against the Microsoft Store for newer packages.
+    func checkGameUpdates(for productId: String? = nil, manual: Bool = false) async {
+        guard !demo, let cli else { return }
+        if manual { checkingGameUpdates = true }
+        defer { if manual { checkingGameUpdates = false } }
+
+        let targets: [InstalledGame]
+        if let productId {
+            targets = downloads.installs[productId].map { [$0] } ?? []
+        } else {
+            targets = Array(downloads.installs.values)
+        }
+        let activeIDs = Set(downloads.tasks.filter(\.isActive).map(\.id))
+        let market = self.market
+        let catalog = Catalog(session: ImageStore.shared.session)
+        let found = await GameUpdateChecker.checkUpdates(
+            installs: targets,
+            activeTaskIDs: activeIDs,
+            fetchMetadata: { ids in
+                (try? await catalog.packageMetadata(ids: ids, market: market)) ?? [:]
+            },
+            resolve: { id in
+                try await cli.resolvePackage(id, market: market)
+            }
+        )
+
+        if let productId {
+            gameUpdates[productId] = found[productId]
+            if manual {
+                if found[productId] != nil {
+                    showToast("An update is available for \(downloads.installs[productId]?.title ?? "this game").")
+                } else {
+                    showToast("\(downloads.installs[productId]?.title ?? "This game") is up to date.")
+                }
+            }
+        } else {
+            gameUpdates = found
+        }
+
+        for (id, update) in found {
+            guard announcedGameUpdates[id] != update.fingerprint else { continue }
+            announcedGameUpdates[id] = update.fingerprint
+            let title = game(id)?.title ?? downloads.installs[id]?.title ?? id
+            notify(AppNotification(date: Date(), kind: .update,
+                                   title: "\(title) has an update",
+                                   detail: "Select it to update.",
+                                   action: .openGame(id)))
+        }
+    }
+
+    /// Opens the update confirmation dialog for an installed game without uninstalling first.
+    func requestUpdate(_ game: Game) {
+        guard playState.gameID != game.id, uploadingSaves != game.id else {
+            showToast("Stop \(game.title) first.")
+            return
+        }
+        guard let cli else {
+            showToast("Updates need a signed-in account.")
+            return
+        }
+        guard let install = downloads.installs[game.id] else { return }
+        let installURL = URL(fileURLWithPath: install.path)
+        var prompt = InstallPrompt(game: game)
+        prompt.destination = install.path
+            .replacingOccurrences(of: FileManager.default.homeDirectoryForCurrentUser.path, with: "~")
+        prompt.freeBytes = Bytes.freeSpace(at: installURL)
+        if let update = gameUpdates[game.id] {
+            prompt.stage = .update(update.choice)
+            installPrompt = prompt
+            return
+        }
+        installPrompt = prompt
+        let catalog = Catalog(session: ImageStore.shared.session)
+        Task {
+            do {
+                async let planTask = cli.resolvePackage(game.id, market: market)
+                async let metaTask = try? catalog.packageMetadata(ids: [game.id], market: market)
+                let plan = try await planTask
+                let meta = (await metaTask)?[game.id.uppercased()]
+                guard installPrompt?.game.id == game.id else { return }
+                guard let choice = plan.gameChoice else {
+                    installPrompt?.stage = .failed("This game has no PC package that Xodus can install.")
+                    return
+                }
+                if GameUpdateChecker.isUpdateAvailable(install: install, latestContentId: choice.contentId, storeMeta: meta) {
+                    let update = GameUpdate(choice: choice, packageId: meta?.packageId,
+                                            wuBundleId: meta?.wuBundleId, lastModified: meta?.lastModified)
+                    gameUpdates[game.id] = update
+                    installPrompt?.stage = .update(choice)
+                } else {
+                    installPrompt = nil
+                    gameUpdates[game.id] = nil
+                    showToast("\(game.title) is up to date.")
+                }
+            } catch {
+                guard installPrompt?.game.id == game.id else { return }
+                installPrompt?.stage = .failed(error.localizedDescription)
+            }
+        }
     }
 
     func showToast(_ text: String, seconds: Double = 3) {
@@ -1357,6 +1508,8 @@ final class AppModel: ObservableObject {
             case .downloading: openDownloads(focus: game.id)
             case .installed: playOrStop(game)
             }
+        case .update:
+            requestUpdate(game)
         case .manage:
             if case .installed = game.installState, let path = downloads.installs[game.id]?.path {
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
@@ -1423,6 +1576,7 @@ final class AppModel: ObservableObject {
     func detailActions(for game: Game) -> [DetailAction] {
         // A game that only a publisher launcher can install has no Install button.
         var actions: [DetailAction] = game.launcher != nil && game.installState == .notInstalled ? [] : [.primary]
+        if availableUpdate(for: game) != nil { actions.append(.update) }
         if isCloudGame(game) { actions.append(.stream) }
         // An installed game has Show in Finder and Uninstall in Game settings.
         if game.installState != .installed { actions.append(.manage) }
@@ -1526,6 +1680,13 @@ final class AppModel: ObservableObject {
         switch row {
         case .runtime:
             openRuntimes(gameID: game.id)
+            return
+        case .checkUpdates:
+            if availableUpdate(for: game) != nil {
+                requestUpdate(game)
+            } else if !checkingGameUpdates {
+                Task { await checkGameUpdates(for: game.id, manual: true) }
+            }
             return
         case .showInFinder:
             if let path = downloads.installs[game.id]?.path {
@@ -1646,7 +1807,7 @@ final class AppModel: ObservableObject {
 }
 
 enum DetailAction: Int, CaseIterable {
-    case primary, manage, achievements, stream
+    case primary, update, manage, achievements, stream
     case gameSettings   // Only for an installed game
     case uninstall      // Only for an installed game
     case saves          // Only when the title has save backups; always the last button
@@ -1663,6 +1824,7 @@ enum DetailAction: Int, CaseIterable {
             case .notInstalled: return "Install"
             case .downloading: return "View download"
             }
+        case .update: return "Update"
         case .manage: return game.installState == .installed ? "Show in Finder" : "Manage game"
         case .achievements: return "Achievements"
         case .stream: return "Stream"
@@ -1684,6 +1846,7 @@ enum DetailAction: Int, CaseIterable {
             case .notInstalled: return "arrow.down.to.line"
             case .downloading: return "arrow.down.circle"
             }
+        case .update: return "arrow.down.circle.fill"
         case .manage: return game.installState == .installed ? "folder" : "ellipsis"
         case .achievements: return "trophy.fill"
         case .stream: return "cloud.fill"

@@ -1,5 +1,13 @@
 import Foundation
 
+struct StorePackageMetadata: Equatable, Sendable {
+    let productId: String
+    let contentId: String?
+    let packageId: String?
+    let wuBundleId: String?
+    let lastModified: Date?
+}
+
 struct CatalogProduct {
     let id: String
     let kind: String
@@ -59,6 +67,85 @@ struct Catalog {
             throw BackendError.invalidResponse("The Store catalog gave an unknown response.")
         }
         return products.compactMap(Self.parse)
+    }
+
+    /// Fetches MSIXVC package identifiers (`PackageId`, `WuBundleId`, `LastModifiedDate`)
+    /// from the public Store DisplayCatalog for update detection.
+    func packageMetadata(ids: [String], market: String) async throws -> [String: StorePackageMetadata] {
+        var result: [String: StorePackageMetadata] = [:]
+        let unique = Array(Set(ids.map { $0.uppercased() })).sorted()
+        let batches = stride(from: 0, to: unique.count, by: 25).map { Array(unique[$0..<min($0 + 25, unique.count)]) }
+        try await withThrowingTaskGroup(of: [StorePackageMetadata].self) { group in
+            for batch in batches {
+                group.addTask { try await fetchPackageMetadata(batch, market: market) }
+            }
+            for try await list in group {
+                for item in list { result[item.productId] = item }
+            }
+        }
+        return result
+    }
+
+    private func fetchPackageMetadata(_ ids: [String], market: String) async throws -> [StorePackageMetadata] {
+        var components = URLComponents(string: "https://displaycatalog.mp.microsoft.com/v7.0/products")!
+        components.queryItems = [
+            URLQueryItem(name: "bigIds", value: ids.joined(separator: ",")),
+            URLQueryItem(name: "market", value: market),
+            URLQueryItem(name: "languages", value: "en-us,neutral"),
+        ]
+        var request = URLRequest(url: components.url!, timeoutInterval: 20)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await session.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw BackendError.failed("The Store catalog request failed.")
+        }
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let products = root["Products"] as? [[String: Any]] else {
+            throw BackendError.invalidResponse("The Store catalog gave an unknown response.")
+        }
+        return products.compactMap(Self.parsePackageMetadata)
+    }
+
+    static func parsePackageMetadata(_ product: [String: Any]) -> StorePackageMetadata? {
+        guard let id = (product["ProductId"] as? String)?.uppercased() else { return nil }
+        let lastModified = (product["LastModifiedDate"] as? String).flatMap(parseDate)
+            ?? (product["Properties"] as? [String: Any]).flatMap { ($0["RevisionId"] as? String).flatMap(parseDate) }
+
+        var chosenContentId: String?
+        var chosenPackageId: String?
+        var chosenWuBundleId: String?
+
+        for availability in product["DisplaySkuAvailabilities"] as? [[String: Any]] ?? [] {
+            let properties = (availability["Sku"] as? [String: Any])?["Properties"] as? [String: Any]
+            for package in properties?["Packages"] as? [[String: Any]] ?? [] {
+                guard (package["PackageFormat"] as? String)?.uppercased() == "MSIXVC" else { continue }
+                let platforms = (package["PlatformDependencies"] as? [[String: Any]] ?? [])
+                    .compactMap { $0["PlatformName"] as? String }
+                guard platforms.isEmpty || platforms.contains("Windows.Desktop") else { continue }
+                chosenContentId = package["ContentId"] as? String
+                chosenPackageId = package["PackageId"] as? String
+                let fulfillment = package["FulfillmentData"] as? [String: Any]
+                chosenWuBundleId = fulfillment?["WuBundleId"] as? String
+                break
+            }
+            if chosenPackageId != nil || chosenContentId != nil { break }
+        }
+
+        return StorePackageMetadata(
+            productId: id,
+            contentId: chosenContentId,
+            packageId: chosenPackageId,
+            wuBundleId: chosenWuBundleId,
+            lastModified: lastModified)
+    }
+
+    static func parseDate(_ value: String) -> Date? {
+        let withFrac = ISO8601DateFormatter()
+        withFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = withFrac.date(from: value) { return date }
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        return plain.date(from: value)
     }
 
     static func parse(_ product: [String: Any]) -> CatalogProduct? {

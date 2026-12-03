@@ -23,7 +23,7 @@ struct GameSettingsView: View {
                 .foregroundStyle(Theme.textSecondary)
                 .padding(.bottom, 10 * s)
             ForEach(GameSettingsRow.allCases, id: \.self) { row in
-                if row == .showInFinder { Spacer().frame(height: 14 * s) }
+                if row == .checkUpdates { Spacer().frame(height: 14 * s) }
                 rowView(row, s)
                     .focusFrame(model.gameSettingsIndex == row.rawValue, scale: s)
                     .contentShape(Rectangle())
@@ -124,6 +124,18 @@ struct GameSettingsView: View {
                     ["Removes the screen size, window mode, and monitor that the game saved.",
                      "Use it when the game opens with a wrong size or flashes."],
                     model.resettingDisplay == game.id ? "Resetting…" : "Reset")
+        case .checkUpdates:
+            let version = model.installedVersion(for: game)
+            if model.availableUpdate(for: game) != nil {
+                return ("arrow.down.circle.fill", "Update game",
+                        ["A newer package is available on the Microsoft Store."
+                            + (version.map { " Installed: v\($0)." } ?? "")],
+                        "Update")
+            }
+            return ("arrow.clockwise", "Check for updates",
+                    [version.map { "Installed version v\($0). Checks the Store for a newer package." }
+                        ?? "Checks the Microsoft Store for a newer package."],
+                    model.checkingGameUpdates ? "Checking…" : "Check")
         case .showInFinder:
             let path = model.downloads.installs[game.id]?.path ?? ""
             return ("folder", "Show in Finder",

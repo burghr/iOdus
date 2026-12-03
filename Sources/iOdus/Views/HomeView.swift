@@ -66,7 +66,7 @@ struct HomeView: View {
 
         return HStack(alignment: .bottom, spacing: gap) {
             ForEach(Array(model.recent.enumerated()), id: \.element.id) { i, game in
-                GameTile(game: game, scale: s)
+                GameTile(game: game, scale: s, hasUpdate: model.availableUpdate(for: game) != nil)
                     .frame(width: i == 0 ? big : small, height: i == 0 ? big : small)
                     .focusFrame(focusedRow && index == i, scale: s)
                     .onTapGesture { model.tapHome(row: 0, index: i) }
@@ -114,7 +114,8 @@ struct HomeView: View {
 
     private func statusLine(_ game: Game) -> String {
         switch game.installState {
-        case .installed: return "Ready to play"
+        case .installed:
+            return model.availableUpdate(for: game) != nil ? "Ready to play · Update available" : "Ready to play"
         case .notInstalled: return game.access == .gamePass ? "Game Pass · Not installed" : "Not installed"
         case .downloading(let p):
             switch model.downloads.task(game.id)?.status {
@@ -156,6 +157,7 @@ struct HeroBackground: View {
 struct GameTile: View {
     let game: Game
     let scale: CGFloat
+    var hasUpdate: Bool = false
 
     var body: some View {
         let s = scale
@@ -187,6 +189,13 @@ struct GameTile: View {
                         .foregroundStyle(.white)
                         .padding(8 * s)
                         .background(.black.opacity(0.45), in: Circle())
+                        .padding(8 * s)
+                } else if hasUpdate {
+                    Image(systemName: "arrow.down.circle.fill")
+                        .font(.system(size: 18 * s, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(7 * s)
+                        .background(Theme.accentBright, in: Circle())
                         .padding(8 * s)
                 }
             }

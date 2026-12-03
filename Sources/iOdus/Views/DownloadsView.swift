@@ -61,7 +61,7 @@ struct DownloadRow: View {
                 ProgressStrip(progress: task.fraction ?? 0, scale: s * 1.4)
                     .clipShape(Capsule())
                 HStack {
-                    Text(task.error ?? task.phase)
+                    Text(task.isGameUpdate ? "Update · \(task.error ?? task.phase)" : (task.error ?? task.phase))
                         .lineLimit(1)
                     Spacer()
                     Text(sizeText)
@@ -81,7 +81,7 @@ struct DownloadRow: View {
         case .running: return task.fraction.map { "\(Int($0 * 100))%" } ?? "Starting"
         case .paused: return "Paused"
         case .stopped: return "Stopped"
-        case .complete: return "Installed"
+        case .complete: return task.isGameUpdate ? "Updated" : "Installed"
         case .failed: return "Failed"
         }
     }
@@ -132,6 +132,20 @@ struct InstallPromptView: View {
                     info("Folder", prompt.destination, s)
                     if tooSmall(choice) {
                         Text("There may not be enough free space for this game.")
+                            .font(.system(size: 18 * s))
+                            .foregroundStyle(Theme.buttonY)
+                    }
+                case .update(let choice):
+                    info("Download size", choice.downloadBytes.map(Bytes.text) ?? "Unknown", s)
+                    info("Free space", prompt.freeBytes.map(Bytes.text) ?? "Unknown", s,
+                         warn: tooSmall(choice))
+                    info("Folder", prompt.destination, s)
+                    Text("iOdus updates the game in place. Your saves and settings stay intact.")
+                        .font(.system(size: 17 * s))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if tooSmall(choice) {
+                        Text("There may not be enough free space for this update.")
                             .font(.system(size: 18 * s))
                             .foregroundStyle(Theme.buttonY)
                     }
@@ -209,6 +223,9 @@ struct InstallPromptView: View {
                         button("Cancel", index: 2, enabled: true, s)
                     } else if case .failed = prompt.stage {
                         button("Close", index: 0, enabled: true, s)
+                    } else if case .update = prompt.stage {
+                        button("Update", index: 0, enabled: true, s)
+                        button("Cancel", index: 1, enabled: true, s)
                     } else {
                         button("Install", index: 0, enabled: isReady, s)
                         button("Cancel", index: 1, enabled: true, s)
@@ -230,6 +247,7 @@ struct InstallPromptView: View {
         case .restoreBackup: return "Restore this save?"
         case .deleteBackup: return "Delete this backup?"
         case .uninstall: return "Uninstall \(prompt.game.title)?"
+        case .update: return "Update \(prompt.game.title)?"
         case .offlinePC: return "Make this Mac the offline PC?"
         default: break
         }

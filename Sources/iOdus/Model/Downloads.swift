@@ -17,6 +17,11 @@ struct DownloadTask: Identifiable, Codable, Equatable {
     var total: Int64?
     var rate: Int64 = 0
     var canPause = false
+    var isUpdate: Bool? = nil
+    var packageId: String? = nil
+    var wuBundleId: String? = nil
+
+    var isGameUpdate: Bool { isUpdate == true }
 
     var fraction: Double? {
         guard let total, total > 0 else { return nil }
@@ -32,6 +37,8 @@ struct InstalledGame: Codable, Equatable {
     let contentId: String
     let path: String
     let installedAt: Date
+    var packageId: String? = nil
+    var wuBundleId: String? = nil
 }
 
 /// The install queue. One download runs at a time, like in Nexus.
@@ -87,10 +94,10 @@ final class DownloadManager {
     // MARK: - Queries
 
     func installState(for productId: String) -> InstallState {
-        if installs[productId] != nil { return .installed }
         if let task = tasks.first(where: { $0.id == productId && $0.isActive }) {
             return .downloading(progress: task.fraction ?? 0)
         }
+        if installs[productId] != nil { return .installed }
         return .notInstalled
     }
 
@@ -111,16 +118,36 @@ final class DownloadManager {
 
     // MARK: - Actions
 
-    func enqueue(game: Game, choice: InstallChoice) {
+    func enqueue(game: Game, choice: InstallChoice, destinationOverride: String? = nil,
+                 isUpdate: Bool = false, packageId: String? = nil, wuBundleId: String? = nil) {
         if let index = tasks.firstIndex(where: { $0.id == game.id }) {
-            if tasks[index].status == .complete { tasks.remove(at: index) } else { resume(game.id); return }
+            if tasks[index].status == .complete
+                || (isUpdate && (tasks[index].contentId != choice.contentId
+                                 || tasks[index].packageId != packageId
+                                 || tasks[index].wuBundleId != wuBundleId)) {
+                tasks.remove(at: index)
+            } else {
+                resume(game.id)
+                return
+            }
         }
+        let targetPath = destinationOverride
+            ?? (isUpdate ? installs[game.id]?.path : nil)
+            ?? destination(for: game.title, productId: game.id).path
         let task = DownloadTask(id: game.id, title: game.title, contentId: choice.contentId,
-                                destination: destination(for: game.title, productId: game.id).path,
-                                tileArt: game.tileArt, total: choice.downloadBytes)
+                                destination: targetPath,
+                                tileArt: game.tileArt, total: choice.downloadBytes,
+                                isUpdate: isUpdate ? true : nil,
+                                packageId: packageId, wuBundleId: wuBundleId)
         tasks.append(task)
         changed()
         startNext()
+    }
+
+    /// Enqueues an in-place update into the existing install folder without uninstalling first.
+    func enqueueUpdate(game: Game, choice: InstallChoice, packageId: String? = nil, wuBundleId: String? = nil) {
+        enqueue(game: game, choice: choice, destinationOverride: installs[game.id]?.path,
+                isUpdate: true, packageId: packageId, wuBundleId: wuBundleId)
     }
 
     /// A on a download: pause, resume, or start again.
@@ -288,7 +315,8 @@ final class DownloadManager {
                 task.phase = "Installed"
                 task.completed = task.total ?? task.completed
                 installs[id] = InstalledGame(productId: id, title: task.title, contentId: task.contentId,
-                                             path: task.destination, installedAt: Date())
+                                             path: task.destination, installedAt: Date(),
+                                             packageId: task.packageId, wuBundleId: task.wuBundleId)
             } else {
                 task.status = .failed
                 task.error = XodusCLI.message(from: stderr)

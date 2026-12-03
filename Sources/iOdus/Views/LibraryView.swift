@@ -88,7 +88,7 @@ struct LibraryView: View {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(tile), spacing: gap), count: c),
                           alignment: .leading, spacing: gap) {
                     ForEach(Array(list.enumerated()), id: \.element.id) { i, game in
-                        GameTile(game: game, scale: s)
+                        GameTile(game: game, scale: s, hasUpdate: model.availableUpdate(for: game) != nil)
                             .frame(width: tile, height: tile)
                             .focusFrame(model.libraryIndex == i && model.libraryFocus == .grid, scale: s)
                             .onTapGesture { model.tapLibrary(i) }

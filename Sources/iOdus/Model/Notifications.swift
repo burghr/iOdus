@@ -225,11 +225,16 @@ extension AppModel {
         guard index < notifications.count else { return }
         let item = notifications[index]
         statusPanel = nil
-        // An update notification opens Settings > Updates, also an old one
-        // that still has the link to the release page.
+        // An app update notification opens Settings > Updates, also an old one
+        // that still has the link to the release page. Game update notifications
+        // carry `.openGame` and open that game's page.
         if item.kind == .update {
-            openUpdateSettings()
-            return
+            if case .openGame = item.action {
+                // Handled below
+            } else {
+                openUpdateSettings()
+                return
+            }
         }
         switch item.action {
         case .openGame(let id):
@@ -263,7 +268,8 @@ extension AppModel {
 
     func downloadFinished(_ task: DownloadTask) {
         if task.status == .complete {
-            notify(AppNotification(date: Date(), kind: .installed, title: "\(task.title) is installed",
+            let verb = task.isGameUpdate ? "updated" : "installed"
+            notify(AppNotification(date: Date(), kind: .installed, title: "\(task.title) is \(verb)",
                                    detail: "Select it to play.", action: .openGame(task.id)))
         } else {
             notify(AppNotification(date: Date(), kind: .downloadFailed, title: "The download of \(task.title) failed",
