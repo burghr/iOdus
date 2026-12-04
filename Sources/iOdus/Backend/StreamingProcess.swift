@@ -120,6 +120,8 @@ struct InstallChoice: Decodable, Equatable {
     let supported: Bool
     let downloadBytes: Int64?
     let installBytes: Int64?
+    /// The game of an add-on package (a "Durable" choice). Nil for a game.
+    var parentProductId: String? = nil
 }
 
 struct InstallPlan: Decodable {
@@ -129,16 +131,26 @@ struct InstallPlan: Decodable {
     let status: String
     let choices: [InstallChoice]
 
-    /// The base game package for Windows PC. Add-ons come later.
+    /// The base game package for Windows PC.
     var gameChoice: InstallChoice? {
         choices.first { $0.supported && $0.kind == "Game" && $0.platform == "Windows.Desktop" && $0.packageFormat == "MSIXVC" }
+    }
+
+    /// The Windows PC package of an add-on (DLC) of `parent`. Nil when the add-on
+    /// has no package: then it is only a license, and the runtime checks it with the Store.
+    func addOnChoice(parent: String) -> InstallChoice? {
+        choices.first {
+            $0.supported && $0.kind == "Durable" && $0.platform == "Windows.Desktop" && $0.packageFormat == "MSIXVC"
+                && $0.parentProductId == parent && $0.productId == rootProductId
+        }
     }
 }
 
 extension XodusCLI {
-    /// Public Store data. No sign-in.
-    func resolvePackage(_ productId: String, market: String) async throws -> InstallPlan {
-        let plan = try await json(InstallPlan.self, ["resolve-package", productId, "--json", "--market", market], timeout: 40)
+    /// Public Store data. No sign-in. `includeDLC` also gives the packages of add-ons.
+    func resolvePackage(_ productId: String, market: String, includeDLC: Bool = false) async throws -> InstallPlan {
+        let plan = try await json(InstallPlan.self, ["resolve-package", productId, "--json", "--market", market]
+                                      + (includeDLC ? ["--include-dlc"] : []), timeout: 40)
         guard plan.schema == 1, plan.rootProductId == productId else {
             throw BackendError.invalidResponse("The Store package data does not match this game.")
         }

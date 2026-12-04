@@ -262,9 +262,15 @@ extension AppModel {
     // MARK: Sources
 
     func downloadFinished(_ task: DownloadTask) {
-        if task.status == .complete {
+        if task.status == .complete, let gameId = task.parentId {
+            let game = game(gameId)?.title ?? "the game"
+            notify(AppNotification(date: Date(), kind: .installed, title: "\(task.title) is installed",
+                                   detail: "The add-on is ready at the next start of \(game).", action: .openGame(gameId)))
+        } else if task.status == .complete {
             notify(AppNotification(date: Date(), kind: .installed, title: "\(task.title) is installed",
                                    detail: "Select it to play.", action: .openGame(task.id)))
+            // A new game install: its add-ons with a package come next.
+            syncAddOns()
         } else {
             notify(AppNotification(date: Date(), kind: .downloadFailed, title: "The download of \(task.title) failed",
                                    detail: task.error ?? "Open Downloads to try again.", action: .openDownloads))

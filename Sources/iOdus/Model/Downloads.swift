@@ -17,6 +17,8 @@ struct DownloadTask: Identifiable, Codable, Equatable {
     var total: Int64?
     var rate: Int64 = 0
     var canPause = false
+    /// The game of an add-on (DLC) download. Nil for a game.
+    var parentId: String? = nil
 
     var fraction: Double? {
         guard let total, total > 0 else { return nil }
@@ -32,6 +34,8 @@ struct InstalledGame: Codable, Equatable {
     let contentId: String
     let path: String
     let installedAt: Date
+    /// The game of an installed add-on (DLC). Nil for a game.
+    var parentId: String? = nil
 }
 
 /// The install queue. One download runs at a time, like in Nexus.
@@ -121,6 +125,28 @@ final class DownloadManager {
         tasks.append(task)
         changed()
         startNext()
+    }
+
+    /// True when the add-on is installed or in the list (not failed or stopped).
+    func hasAddOn(_ id: String) -> Bool {
+        installs[id] != nil || tasks.contains { $0.id == id && [.queued, .running, .paused, .complete].contains($0.status) }
+    }
+
+    /// Adds the package of an add-on (DLC) to the queue. It goes to the DLC
+    /// folder of its installed game. Returns false when the game is not installed
+    /// or the add-on is already installed or in the list.
+    @discardableResult
+    func enqueueAddOn(_ addOn: AddOn, gameId: String, choice: InstallChoice) -> Bool {
+        guard let game = installs[gameId], game.parentId == nil, choice.productId == addOn.id,
+              !hasAddOn(addOn.id) else { return false }
+        tasks.removeAll { $0.id == addOn.id && $0.status != .running }
+        let task = DownloadTask(id: addOn.id, title: addOn.title, contentId: choice.contentId,
+                                destination: AddOnRules.destination(gamePath: game.path, addOnId: addOn.id).path,
+                                tileArt: addOn.tileArt, total: choice.downloadBytes, parentId: gameId)
+        tasks.append(task)
+        changed()
+        startNext()
+        return true
     }
 
     /// A on a download: pause, resume, or start again.
@@ -288,7 +314,7 @@ final class DownloadManager {
                 task.phase = "Installed"
                 task.completed = task.total ?? task.completed
                 installs[id] = InstalledGame(productId: id, title: task.title, contentId: task.contentId,
-                                             path: task.destination, installedAt: Date())
+                                             path: task.destination, installedAt: Date(), parentId: task.parentId)
             } else {
                 task.status = .failed
                 task.error = XodusCLI.message(from: stderr)
@@ -362,6 +388,9 @@ final class DownloadManager {
         if let task = task(productId), task.status != .complete {
             throw BackendError.failed("A download of this game is in the list. Remove it first.")
         }
+        if let task = tasks.first(where: { $0.parentId == productId && $0.status != .complete }) {
+            throw BackendError.failed("A download of \(task.title) is in the list. Remove it first.")
+        }
         if FileManager.default.fileExists(atPath: install.path) {
             if let problem = Self.uninstallProblem(path: install.path, installRoot: installRoot.path) {
                 throw BackendError.failed(problem)
@@ -370,6 +399,9 @@ final class DownloadManager {
         }
         installs[productId] = nil
         tasks.removeAll { $0.id == productId && $0.status == .complete }
+        // The add-ons were in the game folder.
+        for (id, addOn) in installs where addOn.parentId == productId { installs[id] = nil }
+        tasks.removeAll { $0.parentId == productId }
         save()
         onChange?()
     }

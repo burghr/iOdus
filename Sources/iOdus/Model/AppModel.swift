@@ -235,6 +235,11 @@ final class AppModel: ObservableObject {
     var backendCLI: XodusCLI? { cli }
     private(set) var demo = false
     private var toastTask: Task<Void, Never>?
+    /// The add-ons (DLC) with access, by game product ID. From the last online library.
+    private(set) var addOns: [String: [AddOn]] = [:]
+    /// Add-ons that have no PC package (only a license). They need no download.
+    private var addOnsWithoutPackage = Set<String>()
+    private var addOnSync: Task<Void, Never>?
 
     init() {
         downloads.market = market
@@ -580,6 +585,7 @@ final class AppModel: ObservableObject {
                             launcher: product.launcher)
             }
             .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+            addOns = AddOnRules.byGame(access: access, products: products)
             if !name.isEmpty, let history = await historyTask {
                 games = Self.applyHistory(history, to: games)
                 titleHistory = history
@@ -594,6 +600,7 @@ final class AppModel: ObservableObject {
             LibraryCache(account: name, games: games).save(to: libraryCacheFile)
             startMessagePolling()
             startUpdateChecks()
+            syncAddOns()
         } catch {
             // Without internet: show the library of the last online session.
             // A sign-in that Microsoft refuses stays an error.
@@ -909,6 +916,57 @@ final class AppModel: ObservableObject {
         for i in games.indices {
             let state = downloads.installState(for: games[i].id)
             if games[i].installState != state { games[i].installState = state }
+        }
+    }
+
+    /// The largest add-on download that starts without a question (2 GB).
+    nonisolated static let addOnAutoLimit: Int64 = 2_000_000_000
+
+    /// Adds the missing add-on packages of the installed games to the download
+    /// queue. Each add-on gets one public Store request ("resolve-package"). An
+    /// add-on that is only a license needs no download. A larger add-on than
+    /// `addOnAutoLimit` is not queued: a game can have add-ons of 100 GB.
+    func syncAddOns() {
+        guard !demo, let cli, addOnSync == nil else { return }
+        let work = games.filter { downloads.installs[$0.id]?.parentId == nil && downloads.installs[$0.id] != nil }
+            .compactMap { game -> (Game, [AddOn])? in
+                let missing = (addOns[game.id] ?? []).filter {
+                    !downloads.hasAddOn($0.id) && !addOnsWithoutPackage.contains($0.id)
+                }
+                return missing.isEmpty ? nil : (game, missing)
+            }
+        guard !work.isEmpty else { return }
+        let market = market
+        addOnSync = Task { [weak self] in
+            defer { self?.addOnSync = nil }
+            for (game, missing) in work {
+                var queued = 0, large: [String] = []
+                for addOn in missing {
+                    guard let plan = try? await cli.resolvePackage(addOn.id, market: market, includeDLC: true),
+                          let self else { continue }
+                    guard let choice = plan.addOnChoice(parent: game.id) else {
+                        self.addOnsWithoutPackage.insert(addOn.id)
+                        continue
+                    }
+                    if (choice.downloadBytes ?? 0) > Self.addOnAutoLimit {
+                        // Ask only one time in a session.
+                        self.addOnsWithoutPackage.insert(addOn.id)
+                        large.append(addOn.title)
+                    } else if self.downloads.enqueueAddOn(addOn, gameId: game.id, choice: choice) {
+                        queued += 1
+                    }
+                }
+                if queued > 0 {
+                    self?.showToast("\(queued) add-on\(queued == 1 ? "" : "s") for \(game.title) \(queued == 1 ? "is" : "are") in the download queue.", seconds: 4)
+                }
+                if !large.isEmpty {
+                    self?.notify(AppNotification(
+                        date: Date(), kind: .downloadFailed,
+                        title: "\(game.title) has add-ons larger than 2 GB",
+                        detail: "iOdus does not download these yet: \(large.joined(separator: ", ")).",
+                        action: .openGame(game.id)))
+                }
+            }
         }
     }
 
