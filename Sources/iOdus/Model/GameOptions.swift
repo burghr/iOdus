@@ -8,6 +8,38 @@ struct GameOptions: Codable, Equatable {
     var overlay: PerformanceOverlayMode?
     /// nil: the game chooses its display. Only Unity games can use a choice now.
     var display: DisplayChoice?
+    /// nil: automatic, Metal 4 on macOS 27 and later. Only D3DMetal 4 runtimes have both.
+    var metalBackend: MetalBackend?
+}
+
+/// The Metal backend of D3DMetal 4. Its Metal 4 backend needs macOS 27; the
+/// Metal 3 backend runs everywhere and is the fallback for a game that fails on Metal 4.
+enum MetalBackend: String, Codable, CaseIterable {
+    case metal3, metal4
+
+    var title: String { self == .metal3 ? "Metal 3" : "Metal 4" }
+
+    static var macOS: Int { ProcessInfo.processInfo.operatingSystemVersion.majorVersion }
+
+    /// The per-game cycle: automatic (nil), Metal 3, then Metal 4 where macOS has it.
+    static func nextChoice(after choice: MetalBackend?, macOS: Int = macOS) -> MetalBackend? {
+        switch choice {
+        case nil: .metal3
+        case .metal3: macOS >= 27 ? .metal4 : nil
+        case .metal4: nil
+        }
+    }
+
+    /// Whether the game runs on Metal 4. Automatic follows the game's recipe
+    /// (D3DM_MTL4=0 keeps it on Metal 3); the player's choice wins over the recipe.
+    static func usesMetal4(_ choice: MetalBackend?, recipe: String?, macOS: Int = macOS) -> Bool {
+        guard macOS >= 27 else { return false }
+        switch choice {
+        case .metal3: return false
+        case .metal4: return true
+        case nil: return recipe != "0"
+        }
+    }
 }
 
 /// A display that a game starts on. The name shows the choice when the
@@ -42,7 +74,7 @@ struct GameOptionsStore {
 
 /// The rows of the Game settings page.
 enum GameSettingsRow: Int, CaseIterable {
-    case runtime, display, resetDisplay, retina, performance, showInFinder, uninstall
+    case runtime, metalBackend, display, resetDisplay, retina, performance, showInFinder, uninstall
 }
 
 extension PerformanceOverlayMode {

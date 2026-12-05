@@ -124,11 +124,17 @@ extension AppModel {
     /// The player's choice for the game, else the runtime that the game needs
     /// (GameCompat) when it is installed, else the default.
     func runtime(for game: Game) -> GameRuntime {
-        if runtimeChoice.gameID(game.id) == nil, let required = GameCompat.requiredRuntime(for: game.id),
+        runtimeChoice.gameID(game.id) == nil ? defaultRuntime(for: game.id) : runtimeChoice.runtime(for: game.id, in: runtimes)
+    }
+
+    /// What "Use the default" means for a game: the runtime its recipe needs when it is
+    /// installed, else the default runtime.
+    func defaultRuntime(for gameID: Game.ID?) -> GameRuntime {
+        if let gameID, let required = GameCompat.requiredRuntime(for: gameID),
            let runtime = runtimes.first(where: { $0.id == required }) {
             return runtime
         }
-        return runtimeChoice.runtime(for: game.id, in: runtimes)
+        return defaultRuntime
     }
 
     /// The note on the game page for a game that runs only with one runtime, or nil.
@@ -197,7 +203,8 @@ extension AppModel {
     func runtimeRowInUse(for gameID: Game.ID?) -> Int? {
         let rows = runtimeRows(for: gameID)
         guard let chosen = gameID.map({ runtimeChoice.gameID($0) }) ?? defaultRuntime.id else {
-            return rows.isEmpty ? nil : 0
+            // "Use the default" is in use only on the tab of the runtime it means.
+            return rows.isEmpty || defaultRuntime(for: gameID).family != runtimeFamily ? nil : 0
         }
         return rows.firstIndex { if case .installed(let r) = $0 { return r.id == chosen }; return false }
     }

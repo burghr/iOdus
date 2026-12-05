@@ -199,8 +199,15 @@ enum Snapshot {
             UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
             model.gameOptions = GameOptionsStore(defaults: UserDefaults(suiteName: suite)!)
             model.gameOptions.set(game.id, GameOptions(retina: false, overlay: .system))
+            // A D3DMetal 4 runtime, so the Metal backend row has its choice.
+            let d3dm4 = RuntimeManifest(id: "crossover-26.3-d3dm4", name: "CrossOver 26.3 + D3DMetal 4 (beta)",
+                                        wineVersion: "11.0", wine: "bin/wine", wineserver: "bin/wineserver",
+                                        libraries: "lib", components: [], overrides: [:],
+                                        environment: ["D3DM_MTL4": "0"])
+            model.runtimes = [.from(manifest: d3dm4, root: URL(fileURLWithPath: "/nonexistent/d3dm4"),
+                                    prefix: URL(fileURLWithPath: "/nonexistent/prefix"), usesBundle: false)]
             model.stack = [.home, .detail(game.id), .gameSettings(game.id)]
-            model.gameSettingsIndex = 1
+            model.gameSettingsIndex = GameSettingsRow.metalBackend.rawValue
         case "runtimes", "runtimesgame":
             let sample = RuntimeManifest(id: "crossover-26.3", name: "CrossOver 26.3 Wine", wineVersion: "11.0",
                                          wine: "bin/wine", wineserver: "bin/wineserver", libraries: "lib",

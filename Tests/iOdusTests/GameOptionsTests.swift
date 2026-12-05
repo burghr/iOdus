@@ -82,6 +82,11 @@ final class GameSettingsModelTests: XCTestCase {
         model.confirm()
         XCTAssertEqual(model.screen, .gameSettings(game.id))
 
+        // Metal backend: the demo runtime is not a D3DMetal 4 runtime, so A changes nothing.
+        model.move(.down)
+        model.confirm()
+        XCTAssertNil(model.gameOptions.options(game.id).metalBackend)
+
         // Display: the demo game is not a Unity game, so A changes nothing.
         model.move(.down)
         model.confirm()
@@ -104,7 +109,7 @@ final class GameSettingsModelTests: XCTestCase {
         XCTAssertEqual(model.overlayMode(for: game.id), .off)
         XCTAssertEqual(model.overlayMode(for: other.id), global, "Other games keep the default")
 
-        model.move(.up); model.move(.up); model.move(.up); model.move(.up)
+        model.move(.up); model.move(.up); model.move(.up); model.move(.up); model.move(.up)
         model.confirm()
         XCTAssertEqual(model.screen, .runtimes(game.id), "The Runtime row opens the runtimes of the game")
         model.back()
@@ -154,5 +159,31 @@ final class GamingServicesVersionTests: XCTestCase {
         XCTAssertEqual(GameRuntime.packedVersion("1.2.3.4"), 0x0001_0002_0003_0004)
         XCTAssertNil(GameRuntime.packedVersion("1.2.3"), "Four parts")
         XCTAssertNil(GameRuntime.packedVersion("1.2.3.70000"), "Each part fits in 16 bits")
+    }
+}
+
+final class MetalBackendTests: XCTestCase {
+    func testAutomaticUsesMetal4OnlyOnMacOS27() {
+        XCTAssertFalse(MetalBackend.usesMetal4(nil, recipe: nil, macOS: 26))
+        XCTAssertTrue(MetalBackend.usesMetal4(nil, recipe: nil, macOS: 27))
+        XCTAssertFalse(MetalBackend.usesMetal4(nil, recipe: "0", macOS: 27), "A recipe can keep a game on Metal 3")
+    }
+
+    func testThePlayersChoiceWinsOverTheRecipe() {
+        XCTAssertTrue(MetalBackend.usesMetal4(.metal4, recipe: "0", macOS: 27))
+        XCTAssertFalse(MetalBackend.usesMetal4(.metal3, recipe: nil, macOS: 27))
+        XCTAssertFalse(MetalBackend.usesMetal4(.metal4, recipe: nil, macOS: 26), "No Metal 4 before macOS 27")
+    }
+
+    func testTheCycleOffersMetal4OnlyWhereItRuns() {
+        XCTAssertEqual(MetalBackend.nextChoice(after: nil, macOS: 26), .metal3)
+        XCTAssertNil(MetalBackend.nextChoice(after: .metal3, macOS: 26))
+        XCTAssertEqual(MetalBackend.nextChoice(after: .metal3, macOS: 27), .metal4)
+        XCTAssertNil(MetalBackend.nextChoice(after: .metal4, macOS: 27))
+    }
+
+    func testOldOptionsDecodeAsAutomatic() throws {
+        let old = try JSONDecoder().decode(GameOptions.self, from: Data(#"{"retina":true}"#.utf8))
+        XCTAssertNil(old.metalBackend)
     }
 }
