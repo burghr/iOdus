@@ -85,7 +85,9 @@ enum Snapshot {
         model.startDemo()
         switch screen {
         case "library": model.stack = [.home, .library]
-        case "detail": model.stack = [.home, .detail(model.games[0].id)]
+        case "detail":
+            model.storeDetails[model.games[0].id] = MockLibrary.storeDetails
+            model.stack = [.home, .detail(model.games[0].id)]
         case "savebackups", "saverestore":
             let game = model.games[1]
             model.stack = [.home, .detail(game.id)]
@@ -152,6 +154,13 @@ enum Snapshot {
             model.settingsCategory = SettingsCategory.display.rawValue
             model.settingsFocus = .rows
             model.settingsIndex = 0
+        case "signout":
+            model.stack = [.home, .settings]
+            model.settingsFocus = .rows
+            var prompt = InstallPrompt(game: Game(id: "", title: "Sign out", publisher: ""))
+            prompt.stage = .signOut
+            prompt.focus = 1
+            model.installPrompt = prompt
         case "settings-updates":
             model.stack = [.home, .settings]
             model.settingsCategory = SettingsCategory.updates.rawValue
@@ -166,6 +175,10 @@ enum Snapshot {
                 bio: "Fishing at night. Do not ask about the lighthouse.", location: "Harbor",
                 tenure: "9", counts: PlayerProfile.Counts(friends: 42, followers: 18, following: 7)))
         case "store": model.stack = [.home, .store]
+        case "storeall":
+            model.stack = [.home, .store]
+            model.openStoreBrowse(model.storeRows[0])
+            model.storeResultIndex = 2
         case "controllers": model.statusPanel = .controllers
         case "messages": model.stack = [.home, .messages]
         case "conversation":
@@ -215,7 +228,10 @@ enum Snapshot {
                 model.runtimeIndex = 0
             }
         case "storeitem":
-            model.stack = [.home, .store, .storeItem(model.storeRows[1].items[0].id)]
+            let id = model.storeRows[1].items[0].id
+            model.storeDetails[id] = MockLibrary.storeDetails
+            model.stack = [.home, .store, .storeItem(id)]
+            model.storeItemIndex = 2
         default: break
         }
         if screen == "performancepanel" {

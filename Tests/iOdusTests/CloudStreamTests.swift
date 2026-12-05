@@ -210,7 +210,7 @@ final class StreamModelTests: XCTestCase {
         model.startDemo()
         let cloud = model.games[0], local = model.games[2]
         // An installed game has Game settings (with Show in Finder and Uninstall); another game has Manage.
-        let rest: (Game) -> [DetailAction] = { $0.installState == .installed ? [.achievements, .gameSettings] : [.manage, .achievements] }
+        let rest: (Game) -> [DetailAction] = { $0.installState == .installed ? [.achievements, .gameSettings] : [.achievements] }
         XCTAssertEqual(model.detailActions(for: cloud), [.primary, .stream] + rest(cloud))
         XCTAssertEqual(model.detailActions(for: local), [.primary] + rest(local))
 

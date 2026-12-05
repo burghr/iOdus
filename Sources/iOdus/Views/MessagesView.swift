@@ -180,7 +180,7 @@ struct ConversationView: View {
                     }
                     .padding(.vertical, 8 * s)
                 }
-                .scrollIndicators(.hidden)
+                .scrollIndicators(.never)
                 .defaultScrollAnchor(.bottom)
                 .onChange(of: messages.last?.id) { _, last in
                     guard let last else { return }

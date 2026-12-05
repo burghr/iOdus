@@ -56,7 +56,8 @@ or a fork of it. The Xbox account work is done by the backend,
 - **Achievements:** A popup over the game when you unlock one, an achievement hub,
   and the list of each game.
 - **Social:** Friends (online first) and Xbox messages in one Social page.
-- **Store:** "Recently added to PC Game Pass", "Trending games", and search.
+- **Store:** "Recently added to PC Game Pass", all PC Game Pass games, "Coming to
+  PC Game Pass", "Leaving PC Game Pass soon", "Trending games", and search.
 - **Cloud streaming:** Games on Xbox Cloud Gaming play in the official web player
   inside iOdus, with iOdus screens over the page.
 - **Status bar:** Notifications, controllers and their battery, and the network.
@@ -248,9 +249,16 @@ The Xbox runtime keeps the cloud saves of a game in the prefix of its runtime:
 - **Social:** one page with two tabs (LB and RB). Friends shows online friends
   first, then favorites. A opens a profile card. Messages shows the Xbox inbox;
   A opens a conversation, and you can write and send messages.
-- **Store:** public lists without sign-in. A game in your library opens its game
-  page. Other games open a Store page with a link to xbox.com, because iOdus
-  cannot buy games.
+- **Store:** public lists without sign-in. The last tile of a Game Pass row,
+  **See all**, opens every game of the list in a grid. There, Y filters the
+  games by name and X sorts them A to Z. A game in your library opens its game
+  page. Other games open a Store page with the description, genres, release
+  year, age rating, user rating, and features, and a strip with the trailer and
+  the screenshots. A on the trailer plays it, and A on a screenshot shows it
+  full screen; left and right change the picture, and B closes it. The page
+  links to xbox.com, because iOdus cannot buy games.
+  A game page shows the same facts, description, and strip; down moves to
+  the strip.
 
 ## Cloud streaming
 
@@ -305,7 +313,7 @@ swift test                                   # all unit tests (no network, no Wi
 ```
 
 Snapshot screens include `home`, `library`, `detail`, `install`, `downloads`,
-`settings`, `friends`, `messages`, `conversation`, `achievements`, `hub`, `store`,
+`settings`, `friends`, `messages`, `conversation`, `achievements`, `hub`, `store`, `storeall`,
 `runtimes`, `runtimesgame`, `savebackups`, `achievementpopup`, and the setup and
 stream screens.
 

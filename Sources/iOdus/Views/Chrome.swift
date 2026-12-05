@@ -85,11 +85,11 @@ struct TopBar: View {
     @ViewBuilder
     private func avatar(_ s: CGFloat) -> some View {
         if let picture = model.gamerpic {
-            Image(nsImage: picture)
-                .resizable()
-                .aspectRatio(contentMode: .fill)
+            // The picture as the circle's fill: one shape, so its edge and the picture
+            // cannot snap to different pixels (that left a line at the top).
+            Circle()
+                .fill(ImagePaint(image: Image(nsImage: picture), scale: 52 * s / max(picture.size.width, 1)))
                 .frame(width: 52 * s, height: 52 * s)
-                .clipShape(Circle())
         } else {
             Circle()
                 .fill(LinearGradient(colors: [Theme.accentBright, Theme.accent],
@@ -261,9 +261,75 @@ extension View {
     }
 }
 
-struct FocusScroll<Content: View>: View {
+/// A ScrollView without indicators, or in `--snapshot` the content laid out
+/// flat and clipped from its start (ImageRenderer cannot draw a ScrollView).
+/// `margin` stands in for the scroll view's horizontal content margins there.
+struct SnapshotScroll<Content: View>: View {
     @Environment(\.snapshotMode) private var snapshotMode
-    let focus: Int?
+    let axis: Axis.Set
+    var margin: CGFloat = 0
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if snapshotMode {
+            let horizontal = axis == .horizontal
+            content()
+                .padding(.horizontal, horizontal ? margin : 0)
+                .fixedSize(horizontal: horizontal, vertical: !horizontal)
+                .frame(maxWidth: .infinity, maxHeight: horizontal ? nil : .infinity, alignment: .topLeading)
+                .clipped()
+        } else if axis == .horizontal {
+            ScrollView(axis, showsIndicators: false, content: content)
+                .modifier(DragToScroll())
+        } else {
+            ScrollView(axis, showsIndicators: false, content: content)
+        }
+    }
+}
+
+/// A mouse has no sideways wheel, so a horizontal scroll view also scrolls by
+/// click-and-drag, and a flick carries on a little. A click without a drag still
+/// reaches the tile.
+private struct DragToScroll: ViewModifier {
+    @State private var position = ScrollPosition()
+    @State private var geometry: ScrollGeometry?
+    @State private var start: CGFloat?
+
+    func body(content: Content) -> some View {
+        content
+            .scrollPosition($position)
+            .onScrollGeometryChange(for: ScrollGeometry.self, of: { $0 }) { geometry = $1 }
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 6)
+                    .onChanged { drag in
+                        guard let geometry else { return }
+                        let from = start ?? geometry.contentOffset.x
+                        start = from
+                        position.scrollTo(x: clamped(from - drag.translation.width))
+                    }
+                    .onEnded { drag in
+                        guard let from = start else { return }
+                        start = nil
+                        withAnimation(.easeOut(duration: 0.4)) {
+                            position.scrollTo(x: clamped(from - drag.predictedEndTranslation.width))
+                        }
+                    }
+            )
+    }
+
+    private func clamped(_ x: CGFloat) -> CGFloat {
+        guard let g = geometry else { return x }
+        let low = -g.contentInsets.leading
+        let high = max(low, g.contentSize.width + g.contentInsets.trailing - g.containerSize.width)
+        return min(max(x, low), high)
+    }
+}
+
+struct FocusScroll<ID: Hashable, Content: View>: View {
+    @Environment(\.snapshotMode) private var snapshotMode
+    /// The ID of the focused item: its index, or in a lazy grid the ID of its
+    /// ForEach element (a lazy grid knows only those IDs of items not yet drawn).
+    let focus: ID?
     let height: CGFloat
     let snapshotShift: CGFloat
     let scale: CGFloat
@@ -286,10 +352,11 @@ struct FocusScroll<Content: View>: View {
                     ScrollView(.vertical) {
                         content()
                             .padding(.horizontal, side)
-                            .padding(.vertical, top)
                             .frame(maxWidth: .infinity, alignment: .topLeading)
                     }
-                    .scrollIndicators(.hidden)
+                    // Room for the focus frame: a scroll to an item keeps this inset.
+                    .safeAreaPadding(.vertical, top)
+                    .scrollIndicators(.never)
                     .frame(height: height + 2 * top)
                     .onChange(of: focus) { _, new in
                         guard let new else { return }

@@ -9,12 +9,13 @@ struct SettingsView: View {
 
     var body: some View {
         let s = scale
+        VStack(alignment: .leading, spacing: 24 * s) {
+        Text("Settings")
+            .font(.system(size: 40 * s, weight: .semibold))
         HStack(alignment: .top, spacing: 48 * s) {
             categories(s)
                 .frame(width: 280 * s)
             VStack(alignment: .leading, spacing: 10 * s) {
-                // The rows start at the height of the first category.
-                Spacer().frame(height: 58 * s)
                 ForEach(Array(model.settingsRows.enumerated()), id: \.element) { index, row in
                     rowView(row, s)
                         .focusFrame(model.focusedSettingsRow == row, scale: s)
@@ -25,6 +26,7 @@ struct SettingsView: View {
             }
             .frame(maxWidth: 1000 * s, alignment: .leading)
             Spacer(minLength: 0)
+        }
         }
         .foregroundStyle(Theme.textPrimary)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -37,9 +39,6 @@ struct SettingsView: View {
 
     private func categories(_ s: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 8 * s) {
-            Text("Settings")
-                .font(.system(size: 34 * s, weight: .semibold))
-                .padding(.bottom, 10 * s)
             ForEach(SettingsCategory.allCases, id: \.self) { category in
                 let selected = model.settingsCategory == category.rawValue
                 HStack(spacing: 14 * s) {

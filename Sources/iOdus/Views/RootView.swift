@@ -346,10 +346,20 @@ struct RootContent: View {
             case .search:
                 return [.init(.a, "Show results"), .init(.b, model.storeSearch.isEmpty ? "Leave search" : "Clear")]
             default:
+                if model.storeBrowse != nil {
+                    return [.init(.a, "Select"), .init(.b, "Back"),
+                            .init(.x, model.storeBrowseAlphabetical ? "Game Pass order" : "Sort A to Z"),
+                            .init(.y, "Filter")]
+                }
                 return [.init(.a, "Select"), .init(.b, "Back"), .init(.x, "Refresh"), .init(.y, "Search")]
             }
-        case .storeItem:
-            return [.init(.a, "Open on xbox.com"), .init(.b, "Back")]
+        case .storeItem(let id):
+            if model.storeMedia != nil { return [.init(.b, "Close")] }
+            if model.storeItemIndex == 0 { return [.init(.a, "Open on xbox.com"), .init(.b, "Back")] }
+            let media = model.storeMediaList(id)
+            let onTrailer = model.storeItemIndex - 1 < media.count
+                && { if case .trailer = media[model.storeItemIndex - 1] { return true } else { return false } }()
+            return [.init(.a, onTrailer ? "Play trailer" : "View"), .init(.b, "Back")]
         case .achievements:
             return [.init(.b, "Back"), .init(.x, model.showSecrets ? "Hide secrets" : "Show secrets")]
         case .achievementHub:
@@ -358,8 +368,12 @@ struct RootContent: View {
             return [.init(.a, "Open"), .init(.b, "Back"), .init(.x, "Refresh")]
         case .conversation:
             return [.init(.a, "Send"), .init(.b, "Back")]
-        case .detail:
-            return [.init(.a, "Select"), .init(.b, "Back")]
+        case .detail(let id):
+            if model.storeMedia != nil { return [.init(.b, "Close")] }
+            guard let i = model.detailMediaIndex else { return [.init(.a, "Select"), .init(.b, "Back")] }
+            let media = model.storeMediaList(id)
+            let onTrailer = i < media.count && { if case .trailer = media[i] { return true } else { return false } }()
+            return [.init(.a, onTrailer ? "Play trailer" : "View"), .init(.b, "Back")]
         case .saveBackups:
             return model.saveBackupList.isEmpty ? [.init(.b, "Back")]
                 : [.init(.a, "Restore"), .init(.b, "Back"), .init(.x, "Delete")]

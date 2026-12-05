@@ -32,7 +32,7 @@ struct GameSettingsView: View {
             Spacer()
         }
         .foregroundStyle(Theme.textPrimary)
-        .frame(maxWidth: 1300 * s, alignment: .leading)
+        .frame(maxWidth: 1100 * s, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.sidePadding * s)
         .padding(.top, 150 * s)

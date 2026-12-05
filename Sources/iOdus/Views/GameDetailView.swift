@@ -8,6 +8,8 @@ struct GameDetailView: View {
 
     var body: some View {
         let s = scale
+        let details = model.storeDetails[game.id]
+        let media = details?.media ?? []
         ZStack(alignment: .bottomLeading) {
             HeroBackground(game: game)
             VStack(alignment: .leading, spacing: 18 * s) {
@@ -37,6 +39,17 @@ struct GameDetailView: View {
                     }
                 }
                 .font(.system(size: 18 * s, weight: .medium))
+                if let details, !details.facts.isEmpty {
+                    Text(details.facts)
+                        .font(.system(size: 18 * s, weight: .medium))
+                }
+                if let details, !details.description.isEmpty {
+                    Text(details.description)
+                        .font(.system(size: 18 * s))
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(3)
+                        .frame(maxWidth: 980 * s, alignment: .leading)
+                }
                 if game.installState == .installed, let line = saveLine {
                     Label(line.text, systemImage: line.symbol)
                         .font(.system(size: 18 * s, weight: .medium))
@@ -48,7 +61,13 @@ struct GameDetailView: View {
                         actionButton(action, index: i, s)
                     }
                 }
-                if let launcher = game.launcher, game.installState == .notInstalled {
+                if game.installState == .notInstalled, let details, details.upcoming, let date = details.releaseText {
+                    Label("\(game.title) comes out on \(date). You can install it then.",
+                          systemImage: "calendar")
+                        .font(.system(size: 17 * s))
+                        .foregroundStyle(Theme.textSecondary)
+                        .padding(.top, 8 * s)
+                } else if let launcher = game.launcher, game.installState == .notInstalled {
                     Label("This game installs with \(launcher). iOdus cannot install it.",
                           systemImage: "info.circle")
                         .font(.system(size: 17 * s))
@@ -91,10 +110,22 @@ struct GameDetailView: View {
                     }
                     .padding(.top, 12 * s)
                 }
+                if !media.isEmpty {
+                    // An overlay keeps the strip, wider than the window, out of the layout.
+                    Color.clear
+                        .frame(height: 150 * s)
+                        .overlay(alignment: .leading) {
+                            StoreMediaStrip(media: media, focused: model.detailMediaIndex ?? -1, scale: s)
+                        }
+                        .padding(.top, 10 * s)
+                }
             }
             .foregroundStyle(Theme.textPrimary)
             .padding(.horizontal, Theme.sidePadding * s)
-            .padding(.bottom, 170 * s)
+            .padding(.bottom, (media.isEmpty ? 170 : 130) * s)
+            if let shown = model.storeMedia, shown < media.count {
+                StoreMediaViewer(media: media, index: shown, scale: s) { model.tapStoreMedia($0) }
+            }
         }
     }
 
@@ -140,7 +171,7 @@ struct GameDetailView: View {
     }
 
     private func actionButton(_ action: DetailAction, index: Int, _ s: CGFloat) -> some View {
-        let focused = model.detailIndex == index
+        let focused = model.detailIndex == index && model.detailMediaIndex == nil
         let primary = action == .primary
         return HStack(spacing: 12 * s) {
             Image(systemName: action.symbol(for: game, play: model.playState))

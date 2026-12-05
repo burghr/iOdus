@@ -86,6 +86,16 @@ enum MockLibrary {
         friend("2533274800000005", "PrismHouse", false, "Offline"),
     ]
 
+    /// A Store page with all the details. The pictures do not load in demo mode.
+    static let storeDetails = StoreDetails(
+        description: "Sail a copper-hulled ferry between the islands of a drowned coast. Trade, repair, and keep the lamps lit before the tide comes in. A calm game about routes, weather, and the people who wait at each harbor.",
+        screenshots: (1...5).map { URL(string: "https://store-images.s-microsoft.com/image/demo-\($0)")! },
+        trailer: URL(string: "https://cdn-dynmedia-1.microsoft.com/is/content/microsoftassets/demo.m3u8"),
+        genres: ["Adventure", "Simulation"],
+        released: Date(timeIntervalSince1970: 1_765_238_400),
+        ageRating: "PEGI 7", rating: 4.4, ratingCount: 3_333, developer: "Harbor Lights",
+        features: ["Single player", "Cloud saves", "Achievements", "Xbox Play Anywhere"])
+
     static let storeRows: [StoreRow] = [
         StoreRow(id: "recent", title: "Recently added to PC Game Pass", items: [
             store("9Q0000000001", "Lumen Drift", "Included", gamePass: true),
@@ -95,7 +105,8 @@ enum MockLibrary {
             store("9Q0000000004", "Stone & Sail", "Included", gamePass: true),
             store("9Q0000000005", "Night Ferry", "Included", gamePass: true),
             store("9Q0000000006", "Arc Light", "Included", gamePass: true),
-        ]),
+        ], all: ["9Q0000000001", "9P0000000004", "9Q0000000002", "9Q0000000003", "9Q0000000004",
+                 "9Q0000000005", "9Q0000000006", "9Q0000000007", "9Q0000000008"]),
         StoreRow(id: "trending", title: "Trending games", items: [
             store("9Q0000000011", "Iron Tide", "$59.99"),
             store("9P0000000006", "Northbound", "Included", gamePass: true),

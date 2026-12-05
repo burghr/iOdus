@@ -156,6 +156,10 @@ struct HeroBackground: View {
 struct GameTile: View {
     let game: Game
     let scale: CGFloat
+    /// The library grid, where almost every game is Game Pass and not installed:
+    /// marks only installed games, and leaves Game Pass to the filters.
+    var library = false
+    var marksInstalled = true
 
     var body: some View {
         let s = scale
@@ -171,7 +175,7 @@ struct GameTile: View {
                 }
             }
             .overlay(alignment: .topLeading) {
-                if game.access == .gamePass {
+                if game.access == .gamePass && !library {
                     Text("GAME PASS")
                         .font(.system(size: 11 * s, weight: .heavy))
                         .foregroundStyle(.white)
@@ -181,7 +185,18 @@ struct GameTile: View {
                 }
             }
             .overlay(alignment: .topTrailing) {
-                if game.installState == .notInstalled {
+                if library {
+                    if game.installState == .installed && marksInstalled {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 13 * s, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 26 * s, height: 26 * s)
+                            .background(Theme.accent, in: Circle())
+                            .shadow(color: .black.opacity(0.4), radius: 4 * s, y: 1 * s)
+                            .padding(10 * s)
+                            .accessibilityLabel("Installed")
+                    }
+                } else if game.installState == .notInstalled {
                     Image(systemName: "icloud.and.arrow.down")
                         .font(.system(size: 16 * s, weight: .semibold))
                         .foregroundStyle(.white)

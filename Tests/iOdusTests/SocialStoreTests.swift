@@ -30,6 +30,176 @@ final class SocialStoreTests: XCTestCase {
         XCTAssertEqual(products.map(\.price), ["Included", "$19.99", nil])
     }
 
+    func testGamePassListSkipsTheHeaderAndAllowsAnEmptyList() throws {
+        let full = #"[{"siglId":"x","title":"All PC Games"},{"id":"9nkx70bbcdrn"},{"id":"9NKX70BBCDRN"},{"id":"bad"},{"id":"9PNSZ7GMWCQZ"}]"#
+        XCTAssertEqual(try StoreCatalog.gamePassIDs(from: Data(full.utf8)), ["9NKX70BBCDRN", "9PNSZ7GMWCQZ"])
+        // "Leaving soon" between departures: only the header.
+        let empty = #"[{"siglId":"x","title":"Leaving soon"}]"#
+        XCTAssertEqual(try StoreCatalog.gamePassIDs(from: Data(empty.utf8)), [])
+        XCTAssertThrowsError(try StoreCatalog.gamePassIDs(from: Data(#"[{"id":"9NKX70BBCDRN"}]"#.utf8)))
+    }
+
+    func testBrowseFiltersAndSorts() {
+        let items = ["Starfield", "Forza Horizon™ 5", "DOOM Eternal", "Forza Motorsport"]
+            .enumerated().map { StoreItem(id: "9N00000000\($0.offset)", title: $0.element) }
+        XCTAssertEqual(StoreCatalog.browse(items, query: "", alphabetical: false).map(\.title), items.map(\.title))
+        XCTAssertEqual(StoreCatalog.browse(items, query: "forza horizon 5", alphabetical: false).map(\.title),
+                       ["Forza Horizon™ 5"])
+        XCTAssertEqual(StoreCatalog.browse(items, query: " FORZA ", alphabetical: true).map(\.title),
+                       ["Forza Horizon™ 5", "Forza Motorsport"])
+        XCTAssertEqual(StoreCatalog.browse(items, query: "", alphabetical: true).first?.title, "DOOM Eternal")
+    }
+
+    @MainActor
+    func testGamePageMediaStripTakesTheFocusBelowTheButtons() {
+        let model = AppModel()
+        model.startDemo()
+        let id = model.games[0].id
+        model.openDetail(id)
+        model.storeDetails[id] = MockLibrary.storeDetails
+        model.move(.down)
+        XCTAssertEqual(model.detailMediaIndex, 0)
+        model.move(.right)
+        model.confirm()
+        XCTAssertEqual(model.storeMedia, 1, "A on a screenshot opens the viewer.")
+        model.move(.right)
+        XCTAssertEqual(model.storeMedia, 2)
+        model.back()
+        XCTAssertNil(model.storeMedia)
+        XCTAssertEqual(model.stack.last, .detail(id), "B closes the viewer, not the page.")
+        model.move(.up)
+        XCTAssertNil(model.detailMediaIndex)
+    }
+
+    @MainActor
+    func testAGameThatIsNotOutYetHasNoInstallButton() throws {
+        let model = AppModel()
+        model.startDemo()
+        let game = try XCTUnwrap(model.games.first { $0.installState == .notInstalled && $0.launcher == nil })
+        XCTAssertEqual(model.detailActions(for: game).first, .primary)
+        var details = MockLibrary.storeDetails
+        details.released = Date().addingTimeInterval(60 * 60 * 24 * 80)
+        model.storeDetails[game.id] = details
+        XCTAssertFalse(model.detailActions(for: game).contains(.primary), "No Install before the release date.")
+        details.released = Date().addingTimeInterval(-60)
+        model.storeDetails[game.id] = details
+        XCTAssertEqual(model.detailActions(for: game).first, .primary)
+    }
+
+    func testTrailersPlayFromTheXboxTrailerCDN() throws {
+        let raw = try XCTUnwrap(URL(string: "https://cdn-dynmedia-1.microsoft.com/is/content/microsoftassets/ef7b-AVS.m3u8?packagedStreaming=true"))
+        XCTAssertEqual(Catalog.trailerURL(raw).absoluteString,
+                       "https://cdn.trailers.xboxservices.com/trailers/00000000-0000-0000-0000-000000000000/is/content/microsoftassets/ef7b-AVS.m3u8?packagedStreaming=true")
+        let other = try XCTUnwrap(URL(string: "https://example.xboxservices.com/a.m3u8"))
+        XCTAssertEqual(Catalog.trailerURL(other), other)
+    }
+
+    func testAReleaseAtMidnightUTCKeepsItsDay() throws {
+        var details = StoreDetails()
+        details.released = try XCTUnwrap(ISO8601DateFormatter().date(from: "2027-02-23T00:00:00Z"))
+        XCTAssertTrue(try XCTUnwrap(details.releaseText).contains("23"))
+    }
+
+    @MainActor
+    func testSeeAllTileOpensTheWholeList() {
+        let model = AppModel()
+        let items = (0..<3).map { StoreItem(id: "9N000000000\($0)", title: "Game \($0)", gamePass: true) }
+        model.storeRows = [StoreRow(id: "all", title: "All", items: items, all: items.map(\.id) + ["9N0000000009"])]
+        model.storeIndex = [0]
+        model.storeFocus = .rows
+        for _ in 0..<5 { model.moveStore(.right) }
+        XCTAssertEqual(model.storeIndex[0], 3, "Right stops on the See all tile after the last game.")
+        model.confirmStore()
+        XCTAssertEqual(model.storeBrowse?.id, "all")
+        XCTAssertEqual(model.storeFocus, .results)
+        XCTAssertEqual(model.storeResults.map(\.id), items.map(\.id), "The row's games show before the rest load.")
+        model.setStoreSearch("game 2")
+        XCTAssertEqual(model.storeResults.map(\.title), ["Game 2"])
+        model.closeStoreBrowse()
+        XCTAssertNil(model.storeBrowse)
+        XCTAssertFalse(model.showsStoreResults)
+    }
+
+    func testStoreDetailsParseTheCatalogShape() throws {
+        let json = ##"""
+        {"Products":[{"ProductId":"9NGLST31DG26",
+         "LocalizedProperties":[{"ProductTitle":"Digging","ProductDescription":"  Dig a hole.\n ","ShortDescription":"Short",
+           "DeveloperName":"DoubleBee","PublisherName":"rokaplay",
+           "Images":[{"ImagePurpose":"Screenshot","Uri":"//store-images.s-microsoft.com/image/a"},
+                     {"ImagePurpose":"BoxArt","Uri":"//store-images.s-microsoft.com/image/box"},
+                     {"ImagePurpose":"Screenshot","Uri":"https://evil.example/b"},
+                     {"ImagePurpose":"Screenshot","Uri":"//store-images.s-microsoft.com/image/c"}],
+           "CMSVideos":[{"VideoPurpose":"Gameplay","HLS":"https://cdn-dynmedia-1.microsoft.com/is/content/x/other.m3u8"},
+                        {"VideoPurpose":"HeroTrailer","HLS":"https://cdn-dynmedia-1.microsoft.com/is/content/x/hero.m3u8",
+                         "PreviewImage":{"Uri":"//store-images.s-microsoft.com/image/preview"}}]}],
+         "MarketProperties":[{"OriginalReleaseDate":"2025-12-09T14:00:00.0000000Z",
+           "ContentRatings":[{"RatingSystem":"ESRB","RatingId":"ESRB:E"},{"RatingSystem":"PEGI","RatingId":"PEGI:7"}],
+           "UsageData":[{"AggregateTimeSpan":"7Days","AverageRating":3.7,"RatingCount":12},
+                        {"AggregateTimeSpan":"AllTime","AverageRating":3.9,"RatingCount":3333}]}],
+         "Properties":{"Categories":["Simulation","Family & kids"],
+           "Attributes":[{"Name":"XblCloudSaves"},{"Name":"SinglePlayer"},{"Name":"ConsoleGen9Optimized"}]}}]}
+        """##
+        let details = try XCTUnwrap(Catalog.details(from: Data(json.utf8)))
+        XCTAssertEqual(details.description, "Dig a hole.")
+        XCTAssertEqual(details.screenshots.map(\.absoluteString),
+                       ["https://store-images.s-microsoft.com/image/a", "https://store-images.s-microsoft.com/image/c"],
+                       "Only Store screenshots on the Store image host.")
+        XCTAssertEqual(details.trailer?.lastPathComponent, "hero.m3u8", "The hero trailer comes first.")
+        XCTAssertEqual(details.trailerPreview?.lastPathComponent, "preview")
+        XCTAssertEqual(details.genres, ["Simulation", "Family & kids"])
+        XCTAssertEqual(details.released.map { Calendar(identifier: .gregorian).component(.year, from: $0) }, 2025)
+        XCTAssertEqual(details.ageRating, "PEGI 7")
+        XCTAssertEqual(details.rating, 3.9)
+        XCTAssertEqual(details.ratingCount, 3333)
+        XCTAssertEqual(details.developer, "DoubleBee")
+        XCTAssertEqual(details.features, ["Single player", "Cloud saves"], "In the order of featureNames; unknown names drop.")
+        XCTAssertEqual(details.media.count, 3)
+        XCTAssertNil(try Catalog.details(from: Data(#"{"Products":[]}"#.utf8)))
+    }
+
+    func testStoreDetailsKeepOneScreenshotPerPositionAndXboxTrailers() throws {
+        let json = ##"""
+        {"Products":[{"LocalizedProperties":[{
+           "Images":[{"ImagePurpose":"Screenshot","ImagePositionInfo":"Desktop/1","Uri":"//store-images.s-microsoft.com/image/a"},
+                     {"ImagePurpose":"Screenshot","ImagePositionInfo":"Xbox/1","Uri":"//store-images.s-microsoft.com/image/a"},
+                     {"ImagePurpose":"Screenshot","ImagePositionInfo":"Mobile/1","Uri":"//store-images.s-microsoft.com/image/a-small"},
+                     {"ImagePurpose":"Screenshot","ImagePositionInfo":"Desktop/2","Uri":"//store-images.s-microsoft.com/image/b"}],
+           "CMSVideos":[{"VideoPurpose":"HeroTrailer","HLS":"https://cdn.trailers.xboxservices.com/t/manifest.m3u8"},
+                        {"VideoPurpose":"Gameplay","HLS":"https://evilxboxservices.com/t/manifest.m3u8"}]}]}]}
+        """##
+        let details = try XCTUnwrap(Catalog.details(from: Data(json.utf8)))
+        XCTAssertEqual(details.screenshots.map(\.lastPathComponent), ["a", "b"], "One per position, the Desktop one.")
+        XCTAssertEqual(details.trailer?.host, "cdn.trailers.xboxservices.com")
+    }
+
+    @MainActor
+    func testStorePageMovesBetweenTheButtonTheStripAndTheViewer() {
+        let model = AppModel()
+        model.account = .ready
+        let item = StoreItem(id: "9NGLST31DG26", title: "Digging")
+        model.storeItems[item.id] = item
+        model.stack = [.home, .store, .storeItem(item.id)]
+        model.storeDetails[item.id] = StoreDetails(
+            screenshots: [URL(string: "https://store-images.s-microsoft.com/image/a")!,
+                          URL(string: "https://store-images.s-microsoft.com/image/b")!],
+            trailer: URL(string: "https://cdn-dynmedia-1.microsoft.com/is/content/x/hero.m3u8"))
+        model.moveStoreItem(.right)
+        XCTAssertEqual(model.storeItemIndex, 0, "Right on the button does nothing.")
+        model.moveStoreItem(.down)
+        XCTAssertEqual(model.storeItemIndex, 1, "Down goes to the trailer.")
+        for _ in 0..<5 { model.moveStoreItem(.right) }
+        XCTAssertEqual(model.storeItemIndex, 3, "Right stops on the last screenshot.")
+        model.confirmStoreItem(item.id)
+        XCTAssertEqual(model.storeMedia, 2)
+        model.moveStoreItem(.left)
+        XCTAssertEqual(model.storeMedia, 1, "Left and right page through the viewer.")
+        model.back()
+        XCTAssertNil(model.storeMedia, "B closes the viewer first.")
+        XCTAssertEqual(model.stack.count, 3, "and stays on the Store page.")
+        model.moveStoreItem(.up)
+        XCTAssertEqual(model.storeItemIndex, 0)
+    }
+
     func testPlayerProfileDecodesTheBackendShape() throws {
         let json = ##"{"xuid":"2533274800000001","gamertag":"Player One","gamerscore":"48215","online":true,"presence":"YouTube","counts":{"friends":10,"followers":14,"following":1},"tenure":"11","colors":{"primary":"#54A81B"},"isSelf":true}"##
         let profile = try JSONDecoder().decode(PlayerProfile.self, from: Data(json.utf8))
@@ -44,8 +214,18 @@ final class SocialStoreTests: XCTestCase {
         let catalog = StoreCatalog(session: .shared, market: "US")
         let recent = try await catalog.recentGamePass()
         let trending = try await catalog.trending()
+        let all = try await catalog.gamePassList(StoreCatalog.allPCGamePass)
+        _ = try await catalog.gamePassList(StoreCatalog.comingToGamePass)
+        _ = try await catalog.gamePassList(StoreCatalog.leavingGamePass)
+        XCTAssertGreaterThan(all.count, recent.count)
+        // A "See all" page loads every game of the list in one go.
+        let allItems = try await catalog.items(all.map { ($0, nil as String?) }, gamePass: true)
+        XCTAssertGreaterThan(allItems.count, all.count * 9 / 10)
         XCTAssertFalse(recent.isEmpty)
         XCTAssertFalse(trending.isEmpty)
+        let details = try await Catalog(session: .shared).details(id: recent[0], market: "US")
+        XCTAssertNotNil(details)
+        XCTAssertFalse(details?.screenshots.isEmpty ?? true)
         let results = try await catalog.items(catalog.search("forza"))
         XCTAssertTrue(results.contains { $0.title.contains("Forza") })
     }

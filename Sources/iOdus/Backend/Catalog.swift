@@ -18,6 +18,66 @@ struct CatalogProduct {
     var launcher: String? = nil
 }
 
+/// The text, pictures, and facts of a Store page.
+struct StoreDetails: Equatable {
+    var description = ""
+    var screenshots: [URL] = []
+    var trailer: URL?           // HLS stream
+    var trailerPreview: URL?
+    var genres: [String] = []
+    var released: Date?
+    var ageRating: String?      // "PEGI 7"
+    var rating: Double?         // Average stars of all time
+    var ratingCount = 0
+    var developer: String?
+    var features: [String] = []
+
+    /// The game is not out yet: Game Pass lists some games months before their release.
+    var upcoming: Bool { (released ?? .distantPast) > Date() }
+
+    /// "24 February 2027". A release at midnight UTC is a date without a time:
+    /// show that day in every time zone, not the day before in the Americas.
+    var releaseText: String? {
+        guard let released else { return nil }
+        var style = Date.FormatStyle(date: .long, time: .omitted)
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        if utc.dateComponents([.hour, .minute, .second], from: released) == DateComponents(hour: 0, minute: 0, second: 0) {
+            style.timeZone = utc.timeZone
+        }
+        return released.formatted(style)
+    }
+
+    /// The pictures of the media strip: the trailer first, then the screenshots.
+    var media: [StoreMedia] {
+        (trailer.map { [StoreMedia.trailer($0, preview: trailerPreview ?? screenshots.first)] } ?? [])
+            + screenshots.map(StoreMedia.screenshot)
+    }
+
+    /// "Action · Adventure · 2025 · PEGI 7 · ★ 3.9 (3,333)"
+    var facts: String {
+        var parts = Array(genres.prefix(3))
+        if let released { parts.append(String(Calendar.current.component(.year, from: released))) }
+        if let ageRating { parts.append(ageRating) }
+        if let rating {
+            parts.append("\u{2605} \(String(format: "%.1f", rating)) (\(ratingCount.grouped))")
+        }
+        return parts.joined(separator: " · ")
+    }
+}
+
+enum StoreMedia: Equatable {
+    case trailer(URL, preview: URL?)
+    case screenshot(URL)
+
+    var picture: URL? {
+        switch self {
+        case .trailer(_, let preview): preview
+        case .screenshot(let url): url
+        }
+    }
+}
+
 /// Reads public product data from the Microsoft Store display catalog.
 /// No sign-in is necessary.
 struct Catalog {
@@ -140,14 +200,120 @@ struct Catalog {
                     let w = image["Width"] as? Int ?? 0, h = image["Height"] as? Int ?? 0
                     guard w > 0, w == h else { continue }
                 }
-                guard var uri = image["Uri"] as? String else { continue }
-                if uri.hasPrefix("//") { uri = "https:" + uri }
-                if let url = URL(string: uri), url.scheme == "https",
-                   url.host?.hasSuffix("s-microsoft.com") == true {
-                    return url
-                }
+                if let url = storeURL(image["Uri"], hostSuffix: "s-microsoft.com") { return url }
             }
         }
         return nil
     }
+
+    /// An https URL on a Microsoft host. The catalog writes some as "//host/path".
+    private static func storeURL(_ value: Any?, hostSuffix: String...) -> URL? {
+        guard var uri = value as? String else { return nil }
+        if uri.hasPrefix("//") { uri = "https:" + uri }
+        guard let url = URL(string: uri), url.scheme == "https", let host = url.host,
+              hostSuffix.contains(where: { host == $0 || host.hasSuffix("." + $0) }) else { return nil }
+        return url
+    }
+
+    // MARK: - Store page details
+
+    /// The details of one product for its Store page.
+    func details(id: String, market: String) async throws -> StoreDetails? {
+        var components = URLComponents(string: "https://displaycatalog.mp.microsoft.com/v7.0/products")!
+        components.queryItems = [
+            URLQueryItem(name: "bigIds", value: id),
+            URLQueryItem(name: "market", value: market),
+            URLQueryItem(name: "languages", value: "en-us,neutral"),
+        ]
+        var request = URLRequest(url: components.url!, timeoutInterval: 20)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await session.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw BackendError.failed("The Store catalog request failed.")
+        }
+        return try Self.details(from: data)
+    }
+
+    static func details(from data: Data) throws -> StoreDetails? {
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let product = (root["Products"] as? [[String: Any]])?.first else { return nil }
+        let localized = (product["LocalizedProperties"] as? [[String: Any]])?.first ?? [:]
+        let market = (product["MarketProperties"] as? [[String: Any]])?.first ?? [:]
+        let properties = product["Properties"] as? [String: Any] ?? [:]
+        let images = localized["Images"] as? [[String: Any]] ?? []
+
+        var details = StoreDetails()
+        let text = (localized["ProductDescription"] as? String) ?? ""
+        details.description = (text.isEmpty ? localized["ShortDescription"] as? String ?? "" : text)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        // Each screenshot is listed once per device (Desktop/1, Xbox/1, Mobile/1...): keep the Desktop ones.
+        let shots = images.filter { $0["ImagePurpose"] as? String == "Screenshot" }
+        let desktop = shots.filter { ($0["ImagePositionInfo"] as? String)?.hasPrefix("Desktop/") == true }
+        var seen = Set<URL>()
+        details.screenshots = (desktop.isEmpty ? shots : desktop)
+            .compactMap { storeURL($0["Uri"], hostSuffix: "s-microsoft.com") }
+            .filter { seen.insert($0).inserted }
+        let videos = (localized["CMSVideos"] as? [[String: Any]] ?? [])
+            .sorted { ($0["VideoPurpose"] as? String == "HeroTrailer") && ($1["VideoPurpose"] as? String != "HeroTrailer") }
+        if let video = videos.first(where: { storeURL($0["HLS"], hostSuffix: "microsoft.com", "xboxservices.com") != nil }) {
+            details.trailer = storeURL(video["HLS"], hostSuffix: "microsoft.com", "xboxservices.com").map(trailerURL)
+            details.trailerPreview = storeURL((video["PreviewImage"] as? [String: Any])?["Uri"], hostSuffix: "s-microsoft.com")
+        }
+        details.genres = properties["Categories"] as? [String]
+            ?? (properties["Category"] as? String).map { [$0] } ?? []
+        // "2027-02-23T16:00:00.0000000Z": the time counts, it is the next day in some time zones.
+        if let raw = market["OriginalReleaseDate"] as? String, raw.count >= 10 {
+            let formatter = ISO8601DateFormatter()
+            details.released = raw.count >= 19 ? formatter.date(from: raw.prefix(19) + "Z") : nil
+            if details.released == nil {
+                formatter.formatOptions = [.withFullDate]
+                details.released = formatter.date(from: String(raw.prefix(10)))
+            }
+        }
+        details.ageRating = ageRating(market["ContentRatings"] as? [[String: Any]] ?? [])
+        let allTime = (market["UsageData"] as? [[String: Any]] ?? []).first { $0["AggregateTimeSpan"] as? String == "AllTime" }
+        if let count = allTime?["RatingCount"] as? Int, count > 0 {
+            details.rating = (allTime?["AverageRating"] as? NSNumber)?.doubleValue
+            details.ratingCount = count
+        }
+        details.developer = (localized["DeveloperName"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        let attributes = Set((properties["Attributes"] as? [[String: Any]] ?? []).compactMap { $0["Name"] as? String })
+        details.features = featureNames.compactMap { attributes.contains($0.key) ? $0.label : nil }
+        return details
+    }
+
+    /// The catalog gives trailers on cdn-dynmedia-1.microsoft.com, which refuses
+    /// requests that do not come from Microsoft's sites ("Client IP address
+    /// forbidden"). xbox.com plays the same files through its trailer CDN.
+    static func trailerURL(_ url: URL) -> URL {
+        guard url.host == "cdn-dynmedia-1.microsoft.com",
+              var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        components.host = "cdn.trailers.xboxservices.com"
+        components.path = "/trailers/00000000-0000-0000-0000-000000000000" + components.path
+        return components.url ?? url
+    }
+
+    /// "PEGI:7" -> "PEGI 7". PEGI first, then ESRB, then the first rating.
+    /// ponytail: no per-market rating board (for example OFLC in New Zealand); add a market map if players ask.
+    static func ageRating(_ ratings: [[String: Any]]) -> String? {
+        let ids = ratings.compactMap { $0["RatingId"] as? String }
+        guard let id = ids.first(where: { $0.hasPrefix("PEGI:") }) ?? ids.first(where: { $0.hasPrefix("ESRB:") }) ?? ids.first
+        else { return nil }
+        return id.replacingOccurrences(of: ":", with: " ")
+    }
+
+    /// The catalog attributes that the Store page shows, in this order.
+    static let featureNames: [(key: String, label: String)] = [
+        ("SinglePlayer", "Single player"),
+        ("XblOnlineMultiPlayer", "Online multiplayer"),
+        ("XblOnlineCoop", "Online co-op"),
+        ("XblLocalMultiPlayer", "Local multiplayer"),
+        ("XblLocalCoop", "Local co-op"),
+        ("XblCrossPlatformMultiPlayer", "Cross-platform multiplayer"),
+        ("XPA", "Xbox Play Anywhere"),
+        ("XblCloudSaves", "Cloud saves"),
+        ("XblAchievements", "Achievements"),
+        ("Capability4k", "4K"),
+        ("CapabilityHDR", "HDR"),
+    ]
 }

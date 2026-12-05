@@ -189,6 +189,11 @@ struct InstallPromptView: View {
                         .font(.system(size: 17 * s))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
+                case .signOut:
+                    Text("iOdus forgets your Xbox sign-in. Your installed games and saves stay on this Mac; sign in again to play them.")
+                        .font(.system(size: 20 * s))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 HStack(spacing: 16 * s) {
                     if case .restoreBackup = prompt.stage {
@@ -199,6 +204,9 @@ struct InstallPromptView: View {
                         button("Cancel", index: 1, enabled: true, s)
                     } else if case .uninstall = prompt.stage {
                         button("Uninstall", index: 0, enabled: true, s)
+                        button("Cancel", index: 1, enabled: true, s)
+                    } else if case .signOut = prompt.stage {
+                        button("Sign out", index: 0, enabled: true, s)
                         button("Cancel", index: 1, enabled: true, s)
                     } else if case .offlinePC = prompt.stage {
                         button("Make offline PC", index: 0, enabled: true, s)
@@ -231,6 +239,7 @@ struct InstallPromptView: View {
         case .deleteBackup: return "Delete this backup?"
         case .uninstall: return "Uninstall \(prompt.game.title)?"
         case .offlinePC: return "Make this Mac the offline PC?"
+        case .signOut: return "Sign out of Xbox?"
         default: break
         }
         return "Install \(prompt.game.title)?"

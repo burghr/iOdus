@@ -65,6 +65,7 @@ struct InstallPrompt: Equatable {
         case deleteBackup(SaveBackup)                   // 0 = Delete, 1 = Cancel
         case uninstall(path: String, bytes: Int64?)     // 0 = Uninstall, 1 = Cancel
         case offlinePC(changes: String?)                // Not a game: 0 = Make offline PC, 1 = Cancel
+        case signOut                                    // Not a game: 0 = Sign out, 1 = Cancel
     }
 
     /// 0 = Install, 1 = Cancel; for a save conflict 0 = cloud, 1 = Mac, 2 = Cancel.
@@ -174,7 +175,16 @@ final class AppModel: ObservableObject {
     @Published var storeResults: [StoreItem] = []
     @Published var storeSearchState: LoadState = .idle
     @Published var storeResultIndex = 0
+    /// The focus on a Store page: 0 is the xbox.com button, 1 and up the media strip.
     @Published var storeItemIndex = 0
+    /// The row whose "See all" page is open. The page uses the search result grid.
+    @Published var storeBrowse: StoreRow?
+    @Published var storeBrowseAlphabetical = false
+    var storeBrowseItems: [StoreItem] = []
+    /// The details of each Store page, by product ID.
+    @Published var storeDetails: [String: StoreDetails] = [:]
+    /// The media item that the full-screen viewer shows, or nil.
+    @Published var storeMedia: Int?
     var storeItems: [String: StoreItem] = [:]
     var storeLoadedAt: Date?
     var storeSearchTask: Task<Void, Never>?
@@ -199,6 +209,8 @@ final class AppModel: ObservableObject {
     @Published var libraryFocus: LibraryFocus = .grid
     @Published var librarySearch = ""
     @Published var detailIndex = 0
+    /// The focused picture of the game page's media strip, or nil on the buttons.
+    @Published var detailMediaIndex: Int?
     @Published var saveBackupList: [SaveBackup] = []
     @Published var backupIndex = 0
     /// The save locations. Tests set them to temporary folders.
@@ -639,13 +651,30 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The gamerpic comes at 1080 px and shows at about 70. Shrunk once here with
+    /// good resampling, so the small circle is not jagged.
+    private static func avatarSized(_ image: NSImage, pixels: Int = 256) -> NSImage {
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels,
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        else { return image }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSGraphicsContext.current?.imageInterpolation = .high
+        image.draw(in: NSRect(x: 0, y: 0, width: pixels, height: pixels))
+        NSGraphicsContext.restoreGraphicsState()
+        let small = NSImage(size: NSSize(width: pixels, height: pixels))
+        small.addRepresentation(rep)
+        return small
+    }
+
     private func loadProfile(_ cli: XodusCLI) async {
         guard let profile = try? await cli.profile() else { return }
         gamertag = profile.gamertag
         if let dataURL = profile.gamerpicDataUrl,
            let comma = dataURL.firstIndex(of: ","),
            let data = Data(base64Encoded: String(dataURL[dataURL.index(after: comma)...])) {
-            gamerpic = NSImage(data: data)
+            gamerpic = NSImage(data: data).map { Self.avatarSized($0) }
         }
         // The gamerscore comes from the people profile, not from `profile`.
         if !accountName.isEmpty, let me = try? await cli.playerProfile(account: accountName) {
@@ -656,7 +685,7 @@ final class AppModel: ObservableObject {
     // MARK: - Settings
 
     private func signOut() {
-        guard let cli else { return }
+        guard cli != nil else { return }
         if playState != .idle {
             showToast("Stop the game before you sign out.")
             return
@@ -665,6 +694,14 @@ final class AppModel: ObservableObject {
             showToast("Stop the download before you sign out.")
             return
         }
+        var prompt = InstallPrompt(game: Game(id: "", title: "Sign out", publisher: ""))
+        prompt.stage = .signOut
+        prompt.focus = 1    // Cancel is the default
+        installPrompt = prompt
+    }
+
+    private func confirmSignOut() {
+        guard let cli else { return }
         Task {
             do {
                 try await cli.logout()
@@ -968,6 +1005,10 @@ final class AppModel: ObservableObject {
             installPrompt = nil
             if prompt.focus == 0 { makeOfflinePC() }
             return
+        case .signOut:
+            installPrompt = nil
+            if prompt.focus == 0 { confirmSignOut() }
+            return
         default: break
         }
         if case .saveConflict = prompt.stage {
@@ -1026,7 +1067,7 @@ final class AppModel: ObservableObject {
         case .settings: moveSettings(direction)
         case .friends: moveFriends(direction)
         case .store: moveStore(direction)
-        case .storeItem: break
+        case .storeItem: moveStoreItem(direction)
         case .achievements: moveAchievements(direction)
         case .messages: moveMessages(direction)
         case .conversation: break
@@ -1149,7 +1190,7 @@ final class AppModel: ObservableObject {
         case .store:
             confirmStore()
         case .storeItem(let id):
-            openOnXbox(id)
+            confirmStoreItem(id)
         case .achievements:
             break
         case .messages:
@@ -1159,7 +1200,11 @@ final class AppModel: ObservableObject {
         case .achievementHub:
             openHubTitle()
         case .detail(let id):
-            guard let game = game(id) else { return }
+            guard let game = game(id), storeMedia == nil else { return }
+            if let i = detailMediaIndex {
+                storeMedia = i
+                return
+            }
             let actions = detailActions(for: game)
             guard detailIndex < actions.count else { return }
             detailAction(actions[detailIndex], game: game)
@@ -1206,7 +1251,7 @@ final class AppModel: ObservableObject {
         }
         if isTyping {
             if screen == .store {
-                if !storeSearch.isEmpty { setStoreSearch("") } else { storeFocus = .rows }
+                if !storeSearch.isEmpty { setStoreSearch("") } else { storeFocus = storeBrowse == nil ? .rows : .results }
             } else if !librarySearch.isEmpty {
                 clearSearch()
             } else {
@@ -1217,6 +1262,16 @@ final class AppModel: ObservableObject {
         // Settings: B in the rows goes back to the category list first.
         if screen == .settings, settingsFocus == .rows {
             settingsFocus = .categories
+            return
+        }
+        // B on a "See all" page goes back to the Store rows.
+        if screen == .store, storeBrowse != nil {
+            closeStoreBrowse()
+            return
+        }
+        // B in the media viewer closes it, not the Store page.
+        if storeMedia != nil {
+            storeMedia = nil
             return
         }
         guard stack.count > 1 else { return }
@@ -1287,6 +1342,9 @@ final class AppModel: ObservableObject {
             Task { await loadInbox(notify: false) }
         case .friends where friendCard == nil:
             Task { await loadFriends(force: true) }
+        case .store where !isTyping && storeBrowse != nil:
+            storeBrowseAlphabetical.toggle()
+            filterStoreBrowse()
         case .store where !isTyping:
             Task { await loadStore(force: true) }
         case .achievements:
@@ -1327,6 +1385,7 @@ final class AppModel: ObservableObject {
 
     func tapDetail(_ index: Int) {
         detailIndex = index
+        detailMediaIndex = nil
         confirm()
     }
 
@@ -1381,12 +1440,6 @@ final class AppModel: ObservableObject {
             case .notInstalled: requestInstall(game)
             case .downloading: openDownloads(focus: game.id)
             case .installed: playOrStop(game)
-            }
-        case .manage:
-            if case .installed = game.installState, let path = downloads.installs[game.id]?.path {
-                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
-            } else {
-                showToast("Manage game comes later.")
             }
         case .achievements:
             openAchievements(game)
@@ -1449,11 +1502,11 @@ final class AppModel: ObservableObject {
 
     /// The buttons of the game page. Stream shows only for cloud games.
     func detailActions(for game: Game) -> [DetailAction] {
-        // A game that only a publisher launcher can install has no Install button.
-        var actions: [DetailAction] = game.launcher != nil && game.installState == .notInstalled ? [] : [.primary]
+        // A game that only a publisher launcher can install, or that is not out yet, has no Install button.
+        let noInstall = game.installState == .notInstalled
+            && (game.launcher != nil || storeDetails[game.id]?.upcoming == true)
+        var actions: [DetailAction] = noInstall ? [] : [.primary]
         if isCloudGame(game) { actions.append(.stream) }
-        // An installed game has Show in Finder and Uninstall in Game settings.
-        if game.installState != .installed { actions.append(.manage) }
         actions.append(.achievements)
         if game.installState == .installed { actions.append(.gameSettings) }
         if GameCompat.recipe(game.id) != nil { actions.append(.compatibility) }
@@ -1463,6 +1516,9 @@ final class AppModel: ObservableObject {
 
     func openDetail(_ id: Game.ID) {
         detailIndex = 0
+        detailMediaIndex = nil
+        storeMedia = nil
+        Task { await loadStoreDetails(id) }
         stack.append(.detail(id))
         if let game = game(id) { Task { await resolveCloudEdition(game) } }
     }
@@ -1666,7 +1722,23 @@ final class AppModel: ObservableObject {
     }
 
     private func moveDetail(_ d: Direction) {
+        let media = storeMediaList(currentDetailID ?? "").count
+        if let shown = storeMedia {
+            if d == .left { storeMedia = max(0, shown - 1) }
+            if d == .right { storeMedia = min(media - 1, shown + 1) }
+            return
+        }
+        if let i = detailMediaIndex {
+            switch d {
+            case .up: detailMediaIndex = nil
+            case .left: detailMediaIndex = max(0, i - 1)
+            case .right: detailMediaIndex = min(media - 1, i + 1)
+            default: break
+            }
+            return
+        }
         switch d {
+        case .down where media > 0: detailMediaIndex = 0
         case .left: detailIndex = max(0, detailIndex - 1)
         case .right:
             let count = game(currentDetailID ?? "").map { detailActions(for: $0).count } ?? DetailAction.allCases.count
@@ -1692,7 +1764,7 @@ final class AppModel: ObservableObject {
 }
 
 enum DetailAction: Int, CaseIterable {
-    case primary, manage, achievements, stream
+    case primary, achievements, stream
     case gameSettings   // Only for an installed game
     case compatibility  // Only for a game with a recipe
     case uninstall      // Only for an installed game
@@ -1710,7 +1782,6 @@ enum DetailAction: Int, CaseIterable {
             case .notInstalled: return "Install"
             case .downloading: return "View download"
             }
-        case .manage: return game.installState == .installed ? "Show in Finder" : "Manage game"
         case .achievements: return "Achievements"
         case .stream: return "Stream"
         case .gameSettings: return "Game settings"
@@ -1732,7 +1803,6 @@ enum DetailAction: Int, CaseIterable {
             case .notInstalled: return "arrow.down.to.line"
             case .downloading: return "arrow.down.circle"
             }
-        case .manage: return game.installState == .installed ? "folder" : "ellipsis"
         case .achievements: return "trophy.fill"
         case .stream: return "cloud.fill"
         case .gameSettings: return "slider.horizontal.3"

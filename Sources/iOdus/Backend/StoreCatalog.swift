@@ -15,6 +15,10 @@ struct StoreRow: Identifiable, Equatable {
     let id: String
     let title: String
     var items: [StoreItem]
+    /// Every product ID of the list. A row shows only its first items; "See all" opens the rest.
+    var all: [String] = []
+
+    var hasMore: Bool { all.count > items.count }
 }
 
 /// Public Microsoft Store and Game Pass lists. No sign-in is necessary.
@@ -22,24 +26,53 @@ struct StoreRow: Identifiable, Equatable {
 /// src/main/gamepass-recent.ts).
 struct StoreCatalog {
     static let recentPCGamePass = "06323672-b8c8-43cc-b0de-32d5a9834749"
+    /// Every PC Game Pass game. The other "All PC Games" list
+    /// (609d944c-d395-4c0a-9ea4-e9f39b52c1ad) also has the EA Play games,
+    /// which start in the EA app, so iOdus does not use it.
+    static let allPCGamePass = "fdd9e2a7-0fee-49f6-ad69-4354098401ff"
+    static let comingToGamePass = "4165f752-d702-49c8-886b-fb57936f6bae"
+    static let leavingGamePass = "393f05bf-e596-4ef6-9487-6d4fa0eab987"
     let session: URLSession
     let market: String
 
     /// "Recently added" to PC Game Pass, in the order of the collection.
     func recentGamePass() async throws -> [String] {
+        try await gamePassList(Self.recentPCGamePass)
+    }
+
+    /// A PC Game Pass list, in the order of the collection. A list can be
+    /// empty: "Leaving soon" has no games between departures.
+    func gamePassList(_ listID: String) async throws -> [String] {
         var components = URLComponents(string: "https://catalog.gamepass.com/sigls/v3")!
         components.queryItems = [
-            URLQueryItem(name: "id", value: Self.recentPCGamePass),
+            URLQueryItem(name: "id", value: listID),
             URLQueryItem(name: "language", value: "en-US"),
             URLQueryItem(name: "market", value: market),
             URLQueryItem(name: "platformContext", value: "pc"),
             URLQueryItem(name: "subscriptionContext", value: "cfq7ttc0kgq8"),
         ]
         let data = try await get(components.url!)
-        guard let rows = try JSONSerialization.jsonObject(with: data) as? [[String: Any]], rows.count > 1 else {
+        return try Self.gamePassIDs(from: data)
+    }
+
+    /// The first element of a list is its header (title, description); the games follow.
+    static func gamePassIDs(from data: Data) throws -> [String] {
+        guard let rows = try JSONSerialization.jsonObject(with: data) as? [[String: Any]],
+              rows.first?["siglId"] != nil else {
             throw BackendError.invalidResponse("The Game Pass list has an unknown format.")
         }
-        return Self.uniqueIDs(rows.dropFirst().compactMap { $0["id"] as? String })
+        return uniqueIDs(rows.dropFirst().compactMap { $0["id"] as? String })
+    }
+
+    /// The games of a "See all" page: those whose title contains `query`,
+    /// in the order of the list, or A to Z.
+    static func browse(_ items: [StoreItem], query: String, alphabetical: Bool) -> [StoreItem] {
+        let query = searchTitle(query)
+        var list = query.isEmpty ? items : items.filter { searchTitle($0.title).localizedCaseInsensitiveContains(query) }
+        if alphabetical {
+            list.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        }
+        return list
     }
 
     /// The product IDs that the web player can stream (the cloud "All games" list).
