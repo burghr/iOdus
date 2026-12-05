@@ -122,6 +122,14 @@ final class GameLauncher {
             // The d3d12.dll layer of this app version (D3DMetal 4 runtimes only).
             // If the copy fails, the game starts with the layer that the runtime has.
             _ = try? runtime.updateD3D12Layer()
+            // DLSS through MetalFX, where the player or the game's recipe turns it on.
+            // Otherwise the shared prefix parts of an earlier DLSS game are removed.
+            var dlss = false
+            if GameOptions.wantsDLSS(options.dlss, recipe: GameCompat.environment(for: id)["D3DM_ENABLE_METALFX"]) {
+                dlss = (try? await runtime.enableDLSS()) == true
+            } else {
+                try? await runtime.disableDLSS()
+            }
             // The game's Retina choice. A change restarts the Wine processes of the prefix.
             try await runtime.applyRetinaMode(options.retina)
             // Some games check the Gaming Services version in the registry.
@@ -144,7 +152,7 @@ final class GameLauncher {
                 }
             }
             try startGame(id: id, title: title, folder: folder, exe: exe, cli: cli, bridge: bridge,
-                          gameArguments: gameArguments, saveSync: saveSync, offline: offline)
+                          gameArguments: gameArguments, dlss: dlss, saveSync: saveSync, offline: offline)
         } catch {
             finish(id, error.localizedDescription)
         }
@@ -259,7 +267,7 @@ final class GameLauncher {
     // MARK: - Game
 
     private func startGame(id: String, title: String, folder: URL, exe: String,
-                           cli: XodusCLI, bridge: XodusBridge, gameArguments: [String], saveSync: SaveSync?,
+                           cli: XodusCLI, bridge: XodusBridge, gameArguments: [String], dlss: Bool, saveSync: SaveSync?,
                            offline: Bool) throws {
         let fm = FileManager.default
         try fm.createDirectory(at: Self.logFolder, withIntermediateDirectories: true)
@@ -280,6 +288,14 @@ final class GameLauncher {
         // The player's choice in a save conflict: this start downloads or uploads all saves.
         if let saveSync { extra["XODUS_SAVE_SYNC"] = saveSync.rawValue }
         extra.merge(GameCompat.environment(for: id)) { _, new in new }
+        // NVIDIA DLSS done by MetalFX (enableDLSS). The player's choice wins over the recipe's.
+        extra["D3DM_ENABLE_METALFX"] = dlss ? "1" : nil
+        // DLSS needs the NVIDIA GPU that D3DMetal then reports, so a recipe's other GPU
+        // (Forza Horizon 6: Intel, against its AMD-only path) gives way. Highball runs FH6 as NVIDIA.
+        if dlss {
+            for key in ["D3DM_VENDOR_ID", "D3DM_DEVICE_ID", "D3DM_DEVICE_DESCRIPTION", "D3DM_DEVICE_REVISION",
+                        "D3DM_DEVICE_SUBSYS"] { extra[key] = nil }
+        }
         extra.merge(Self.offlineEnvironment(accountKey: accountKey, offline: offline)) { _, new in new }
         if useLauncher {
             extra["IODUS_REAL_WINE"] = runtime.wine64.path

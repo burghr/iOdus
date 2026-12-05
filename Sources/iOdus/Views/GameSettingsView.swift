@@ -63,6 +63,9 @@ struct GameSettingsView: View {
             Spacer()
             if row == .retina {
                 SwitchView(on: options.retina, scale: s)
+            } else if row == .dlss, model.runtime(for: game).supportsDLSS {
+                SwitchView(on: GameOptions.wantsDLSS(options.dlss, recipe: GameCompat.environment(for: game.id)["D3DM_ENABLE_METALFX"]),
+                           scale: s)
             } else if let value {
                 Text(value)
                     .font(.system(size: 18 * s, weight: .medium))
@@ -85,6 +88,18 @@ struct GameSettingsView: View {
                     [own ? "This game uses \(runtime.displayName)."
                          : "The default runtime: \(runtime.displayName)."],
                     own ? "Change" : "Default")
+        case .dlss:
+            guard model.runtime(for: game).supportsDLSS else {
+                return ("sparkles", "DLSS through MetalFX", ["Only D3DMetal runtimes with Apple's MetalFX bridge offer DLSS."], nil)
+            }
+            let recipe = GameCompat.environment(for: game.id)["D3DM_ENABLE_METALFX"]
+            let detail = GameOptions.wantsDLSS(options.dlss, recipe: recipe)
+                ? "On: the game sees an NVIDIA GPU and can offer DLSS. Some games warn about the driver."
+                : "Off: the game sees the GPU that D3DMetal reports by default."
+            let source = options.dlss == nil
+                ? (recipe == "1" ? "The game's recipe turns it on." : "Off unless you turn it on.")
+                : "Your choice for this game."
+            return ("sparkles", "DLSS through MetalFX", [detail, source], nil)
         case .display:
             guard model.isUnityGame(game) else {
                 return ("display", "Display",

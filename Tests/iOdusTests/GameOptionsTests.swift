@@ -82,6 +82,11 @@ final class GameSettingsModelTests: XCTestCase {
         model.confirm()
         XCTAssertEqual(model.screen, .gameSettings(game.id))
 
+        // DLSS: the demo runtime has no MetalFX bridge, so A changes nothing.
+        model.move(.down)
+        model.confirm()
+        XCTAssertNil(model.gameOptions.options(game.id).dlss)
+
         // Display: the demo game is not a Unity game, so A changes nothing.
         model.move(.down)
         model.confirm()
@@ -104,7 +109,7 @@ final class GameSettingsModelTests: XCTestCase {
         XCTAssertEqual(model.overlayMode(for: game.id), .off)
         XCTAssertEqual(model.overlayMode(for: other.id), global, "Other games keep the default")
 
-        model.move(.up); model.move(.up); model.move(.up); model.move(.up)
+        for _ in 0..<5 { model.move(.up) }
         model.confirm()
         XCTAssertEqual(model.screen, .runtimes(game.id), "The Runtime row opens the runtimes of the game")
         model.back()
@@ -144,6 +149,15 @@ final class LauncherReserveTests: XCTestCase {
         XCTAssertEqual(finished, ["A"])
         XCTAssertEqual(launcher.state, .idle)
         XCTAssertTrue(launcher.reserve(id: "A", title: "Game A"), "After the end, the game can start again")
+    }
+}
+
+final class DLSSChoiceTests: XCTestCase {
+    func testDLSSIsOffUnlessTheRecipeOrThePlayerTurnsItOn() {
+        XCTAssertFalse(GameOptions.wantsDLSS(nil, recipe: nil))
+        XCTAssertTrue(GameOptions.wantsDLSS(nil, recipe: "1"))
+        XCTAssertFalse(GameOptions.wantsDLSS(false, recipe: "1"), "The player's choice wins")
+        XCTAssertTrue(GameOptions.wantsDLSS(true, recipe: nil))
     }
 }
 
