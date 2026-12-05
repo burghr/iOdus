@@ -86,6 +86,7 @@ struct GameRuntime: Sendable, Equatable {
         "api-ms-win-core-debug-minidump-l1-1-0.dll",
         "d3d11.dll",   // The iOdus proxy in front of the D3DMetal d3d11.dll
         "winhttp.dll", // The iOdus proxy in front of the GPTK winhttp.dll (WINHTTP_OPTION_URL)
+        "iodus_mft_stub.dll", // Minimal H.264/AAC MFT stub for runtimes without winegstreamer.dll
     ]
 
     static var support: URL {
@@ -370,6 +371,17 @@ struct GameRuntime: Sendable, Equatable {
         // regsvr32 is a native program: it registers Wine's own DLL, not the x86-64 one of the overlay.
         for dll in register {
             try await wine(["regsvr32", "/s", dll], removing: overlayFolder == nil ? [] : ["WINEDLLPATH_PREPEND"])
+        }
+        // Runtimes without winegstreamer.dll (e.g. CrossOver D3DMetal) lack H.264/AAC MFT CLSIDs.
+        let mftStub = "iodus_mft_stub.dll"
+        let wineGStreamer = root.appendingPathComponent("lib/wine/x86_64-windows/winegstreamer.dll")
+        let mftStubSource = componentFolder.appendingPathComponent(mftStub)
+        if signedLoaderLink == nil, !componentNames.contains(mftStub),
+           !fm.fileExists(atPath: wineGStreamer.path), fm.fileExists(atPath: mftStubSource.path) {
+            let target = system32.appendingPathComponent(mftStub)
+            try? fm.removeItem(at: target)
+            try fm.copyItem(at: mftStubSource, to: target)
+            try await wine(["regsvr32", "/s", mftStub], removing: overlayFolder == nil ? [] : ["WINEDLLPATH_PREPEND"])
         }
         if let propertySet {
             try await wine(["reg", "add",

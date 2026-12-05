@@ -23,7 +23,7 @@ COMPONENTS=${COMPONENTS:-$HOME/projects/iodus-runtime-build/components}
 . "$ROOT/scripts/signing.sh"
 NOTARY_PROFILE=${NOTARY_PROFILE:-iodus-notary}
 APP="$ROOT/build/iOdus.app"
-DLLS="xgameruntime.dll windows.web.dll twinapi.appcore.dll iodus_wintypes.dll api-ms-win-core-psm-appnotify-l1-1-0.dll api-ms-win-core-debug-minidump-l1-1-0.dll d3d11.dll winhttp.dll"
+DLLS="xgameruntime.dll windows.web.dll twinapi.appcore.dll iodus_wintypes.dll api-ms-win-core-psm-appnotify-l1-1-0.dll api-ms-win-core-debug-minidump-l1-1-0.dll d3d11.dll winhttp.dll iodus_mft_stub.dll"
 
 for f in "$BACKEND" "$LOCK" "$ROOT/Resources/AppIcon.icns"; do
   [ -f "$f" ] || { echo "Missing: $f" >&2; exit 1; }

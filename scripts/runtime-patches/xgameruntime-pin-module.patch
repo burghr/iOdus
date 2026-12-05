@@ -1,0 +1,16 @@
+--- a/dlls/xgameruntime/main.c
++++ b/dlls/xgameruntime/main.c
+@@ -72,11 +72,13 @@
+ 
+ BOOL WINAPI DllMain( HINSTANCE hinst, DWORD reason, void *reserved )
+ {
++    HMODULE pinned;
+     XTaskQueueHandle queue;
+ 
+     TRACE( "hinst %p, reason %lu, reserved %p.\n", hinst, reason, reserved );
+ 
+     switch (reason)
+     {
+         case DLL_PROCESS_ATTACH:
++            GetModuleHandleExW( GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCWSTR)hinst, &pinned );
+             if ((tlsIndex = TlsAlloc()) == TLS_OUT_OF_INDEXES) return FALSE;
