@@ -2,11 +2,19 @@ name: Announce release
 
 # GitHub sends "released" for a full release, and also when a pre-release
 # changes to a full release. It does not send it for a pre-release.
+# A manual start posts the release with the given tag.
 on:
   release:
     types: [released]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of the release to post, for example v0.1.16
+        required: true
+        type: string
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
   discord:
@@ -15,10 +23,13 @@ jobs:
       - name: Post to Discord
         env:
           WEBHOOK: ${{ secrets.DISCORD_RELEASE_WEBHOOK }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
         run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > release.json
           jq '{allowed_mentions: {parse: []},
-               embeds: [{title: ((.release.name // .release.tag_name)[:256]),
-                         url: .release.html_url,
-                         description: ((.release.body // "") | gsub("\r"; "") | (split("\n## Install")[0] // "") | .[:4000])}]}' \
-            "$GITHUB_EVENT_PATH" |
-          curl --fail-with-body -sS -H 'Content-Type: application/json' -d @- "$WEBHOOK"
+               embeds: [{title: ((.name // .tag_name)[:256]),
+                         url: .html_url,
+                         description: ((.body // "") | gsub("\r"; "") | (split("\n## Install")[0] // "") | .[:4000])}]}' \
+            release.json > message.json
+          curl --fail-with-body -sS -H 'Content-Type: application/json' -d @message.json "$WEBHOOK"
