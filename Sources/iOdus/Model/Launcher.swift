@@ -330,6 +330,7 @@ final class GameLauncher {
             }
         }
         extra.merge(overlayMode.gameEnvironment) { _, new in new }
+        extra.merge(TestSwitches.frameLog()) { _, new in new }
         var environment = runtime.environment(extra: extra)
         // D3DMetal 4 uses its Metal 4 backend when D3DM_MTL4 is not set.
         if runtime.hasMetalBackendChoice {
@@ -346,6 +347,9 @@ final class GameLauncher {
             }
         }
         process.environment = environment
+        let header = Self.logHeader(runtime: runtime.id, metal4: runtime.hasMetalBackendChoice ? environment["D3DM_MTL4"] == nil : nil,
+                                    dlss: dlss, offline: offline)
+        try? handle.write(contentsOf: Data((header + "\n").utf8))
         process.standardOutput = handle
         process.standardError = handle
         process.standardInput = FileHandle.nullDevice
@@ -360,6 +364,21 @@ final class GameLauncher {
         gameLog = log
         started = Date()
         state = .playing(id: id)
+    }
+
+    /// The first line of a game log: how iOdus started the game.
+    nonisolated static func logHeader(version: String? = UpdateCheck.currentVersion, runtime: String, metal4: Bool?,
+                                      dlss: Bool, offline: Bool) -> String {
+        logHeaderPrefix + (["version=\(version ?? "development")", "runtime=\(runtime)"]
+            + (metal4.map { ["metal=\($0 ? 4 : 3)"] } ?? [])
+            + ["dlss=\(dlss ? "on" : "off")", "offline=\(offline ? "yes" : "no")"]).joined(separator: " ")
+    }
+
+    nonisolated static let logHeaderPrefix = "iOdus start: "
+
+    /// The last line of a game log for the error message. The header of iOdus is not an error.
+    nonisolated static func lastMessage(log: String) -> String {
+        XodusCLI.message(from: log.hasPrefix(logHeaderPrefix) ? String(log.drop { $0 != "\n" }) : log)
     }
 
     /// The arguments of `xodus-cli run`. The backend stores the offline license
@@ -393,7 +412,7 @@ final class GameLauncher {
         var error: String?
         if status != 0 && !stopRequested {
             let tail = gameLog.flatMap { try? String(contentsOf: $0, encoding: .utf8) }
-                .map { XodusCLI.message(from: $0) } ?? ""
+                .map { Self.lastMessage(log: $0) } ?? ""
             let path = gameLog?.path.replacingOccurrences(of: NSHomeDirectory(), with: "~") ?? ""
             error = "\(title) stopped (code \(status)). \(tail) Log: \(path)"
         }

@@ -259,6 +259,8 @@ final class AppModel: ObservableObject {
     var backendCLI: XodusCLI? { cli }
     private(set) var demo = false
     private var toastTask: Task<Void, Never>?
+    /// From the start arguments (--play, --install). Nil after it ran.
+    var startAction = StartAction.parse(CommandLine.arguments)
     /// The add-ons (DLC) with access, by game product ID. From the last online library.
     private(set) var addOns: [String: [AddOn]] = [:]
     /// Add-ons that have no PC package (only a license). They need no download.
@@ -641,6 +643,7 @@ final class AppModel: ObservableObject {
             startMessagePolling()
             startUpdateChecks()
             syncAddOns()
+            runStartAction()
         } catch {
             // Without internet: show the library of the last online session.
             // A sign-in that Microsoft refuses stays an error.
@@ -825,7 +828,7 @@ final class AppModel: ObservableObject {
         playOrStop(game)
     }
 
-    private func playOrStop(_ game: Game, saveSync: SaveSync? = nil) {
+    func playOrStop(_ game: Game, saveSync: SaveSync? = nil) {
         if playState.gameID == game.id {
             if case .playing = playState {
                 launcher.stop()
@@ -886,12 +889,14 @@ final class AppModel: ObservableObject {
                                totalGamerscore: nil, achievementsUnlocked: 0)
         }
         let runtime = runtime(for: game)
+        var options = gameOptions.options(game.id)
+        if let metal = TestSwitches.metalBackend() { options.metalBackend = metal }
         // The button changes to "Starting…" now; the start itself takes a moment.
         guard launcher.reserve(id: game.id, title: game.title) else { return }
         playStarted[game.id] = Date()
         launcher.accountKey = accountName.isEmpty ? nil : LibraryCache.key(accountName)
         Task { await launcher.play(id: game.id, title: game.title, folder: URL(fileURLWithPath: path), saveSync: saveSync,
-                                   using: runtime, options: gameOptions.options(game.id), overlay: overlayMode(for: game.id),
+                                   using: runtime, options: options, overlay: overlayMode(for: game.id),
                                    offline: offline) }
         // Achievements and the save state come from Xbox Live.
         guard !offline else { return }
