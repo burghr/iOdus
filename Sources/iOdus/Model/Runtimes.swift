@@ -285,7 +285,8 @@ extension AppModel {
     }
 
     private func useRuntime(_ runtime: GameRuntime?, for game: Game) {
-        let target = runtime ?? defaultRuntime
+        // "Use the default" can mean the runtime that the game's recipe needs, not the general default.
+        let target = runtime ?? defaultRuntime(for: game.id)
         if let reason = runtimeSwitchBlock(game, to: target) {
             showToast(reason, seconds: 8)
             return

@@ -84,6 +84,51 @@ final class GameSettingsModelTests: XCTestCase {
         return model
     }
 
+    private func runtime(_ id: String, environment: [String: String] = [:], prefix: URL) -> GameRuntime {
+        let manifest = RuntimeManifest(id: id, name: id, wineVersion: "11.0", wine: "bin/wine", wineserver: "bin/wineserver",
+                                       libraries: "lib", components: [], overrides: [:], environment: environment)
+        return .from(manifest: manifest, root: URL(fileURLWithPath: "/nonexistent/\(id)"), prefix: prefix, usesBundle: false)
+    }
+
+    func testTheMetalBackendRowShowsOnlyForD3DMetal4() throws {
+        let model = model()
+        let game = try XCTUnwrap(model.games.first { $0.installState == .installed })
+        model.runtimes = [runtime("crossover-26.3-d3dm4", environment: ["D3DM_MTL4": "0"], prefix: URL(fileURLWithPath: "/nonexistent/p"))]
+        XCTAssertTrue(model.gameSettingsRows(game).contains(.metalBackend))
+        model.chooseGameSetting(.metalBackend, game: game)
+        XCTAssertEqual(model.gameOptions.options(game.id).metalBackend, .metal3)
+    }
+
+    /// Forza Horizon 6 needs D3DMetal 4. "Use the default" moves it there from the general
+    /// default runtime, so a save that is not uploaded must stop the switch.
+    func testUseTheDefaultChecksTheSavesForTheRuntimeOfTheRecipe() throws {
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("iodus-default-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: temp) }
+        let model = model()
+        let base = runtime("crossover-26.3", prefix: temp.appendingPathComponent("base"))
+        let d3dm4 = runtime("crossover-26.3-d3dm4", environment: ["D3DM_MTL4": "0"], prefix: temp.appendingPathComponent("d3dm4"))
+        model.runtimes = [base, d3dm4]
+        model.runtimeChoice.defaultID = base.id
+        let forza = Game(id: "9NR1R1XWLCNB", title: "Forza Horizon 6", publisher: "Xbox", titleId: "2129637901")
+        model.games.append(forza)
+        model.runtimeChoice.setGame(forza.id, base.id)
+        model.runtimeFamily = .d3dmetal
+        model.stack = [.home, .runtimes(forza.id)]
+        model.runtimeIndex = 0
+        XCTAssertEqual(model.runtimeRows(for: forza.id).first, .useDefault)
+
+        let save = base.prefix.appendingPathComponent("drive_c/users/crossover/AppData/Local/XodusGameSave/1/00000000-0000-0000-0000-00007eefb20d/726f6f74")
+        try FileManager.default.createDirectory(at: save, withIntermediateDirectories: true)
+        let index = save.appendingPathComponent("index")
+        try "time 5\nremote -\ndirty 1\n".write(to: index, atomically: true, encoding: .utf8)
+        model.chooseRuntime()
+        XCTAssertEqual(model.runtime(for: forza).id, base.id, "The save is not uploaded: no switch")
+
+        try FileManager.default.removeItem(at: index)
+        model.chooseRuntime()
+        XCTAssertEqual(model.runtime(for: forza).id, d3dm4.id)
+    }
+
     func testGameSettingsPageChangesOnlyThatGame() throws {
         let model = model()
         let game = try XCTUnwrap(model.games.first { $0.installState == .installed })
@@ -93,15 +138,9 @@ final class GameSettingsModelTests: XCTestCase {
         model.confirm()
         XCTAssertEqual(model.screen, .gameSettings(game.id))
 
-        // Metal backend: the demo runtime is not a D3DMetal 4 runtime, so A changes nothing.
-        model.move(.down)
-        model.confirm()
-        XCTAssertNil(model.gameOptions.options(game.id).metalBackend)
-
-        // DLSS: the demo runtime has no MetalFX bridge, so A changes nothing.
-        model.move(.down)
-        model.confirm()
-        XCTAssertNil(model.gameOptions.options(game.id).dlss)
+        // The test uses a runtime without D3DMetal 4 and without the MetalFX bridge.
+        XCTAssertFalse(model.gameSettingsRows(game).contains(.metalBackend))
+        XCTAssertFalse(model.gameSettingsRows(game).contains(.dlss))
 
         // Display: the demo game is not a Unity game, so A changes nothing.
         model.move(.down)
@@ -125,7 +164,7 @@ final class GameSettingsModelTests: XCTestCase {
         XCTAssertEqual(model.overlayMode(for: game.id), .off)
         XCTAssertEqual(model.overlayMode(for: other.id), global, "Other games keep the default")
 
-        for _ in 0..<6 { model.move(.up) }
+        for _ in 0..<4 { model.move(.up) }
         model.confirm()
         XCTAssertEqual(model.screen, .runtimes(game.id), "The Runtime row opens the runtimes of the game")
         model.back()
@@ -188,10 +227,11 @@ final class GamingServicesVersionTests: XCTestCase {
 }
 
 final class MetalBackendTests: XCTestCase {
-    func testAutomaticUsesMetal4OnlyOnMacOS27() {
-        XCTAssertFalse(MetalBackend.usesMetal4(nil, recipe: nil, macOS: 26))
-        XCTAssertTrue(MetalBackend.usesMetal4(nil, recipe: nil, macOS: 27))
-        XCTAssertFalse(MetalBackend.usesMetal4(nil, recipe: "0", macOS: 27), "A recipe can keep a game on Metal 3")
+    func testAutomaticUsesMetal4OnlyForARecipeThatAsksForIt() {
+        XCTAssertFalse(MetalBackend.usesMetal4(nil, recipe: nil, macOS: 27))
+        XCTAssertFalse(MetalBackend.usesMetal4(nil, recipe: "0", macOS: 27))
+        XCTAssertTrue(MetalBackend.usesMetal4(nil, recipe: "1", macOS: 27), "A recipe can turn Metal 4 on for a tested game")
+        XCTAssertFalse(MetalBackend.usesMetal4(nil, recipe: "1", macOS: 26))
     }
 
     func testThePlayersChoiceWinsOverTheRecipe() {

@@ -14,7 +14,7 @@ struct GameOptions: Codable, Equatable {
     /// player's opt-in for each game). nil or false: the game does not start.
     var withoutAntiCheat: Bool?
 
-    /// nil: automatic, Metal 4 on macOS 27 and later. Only D3DMetal 4 runtimes have both.
+    /// nil: automatic, Metal 3 unless the game's recipe asks for Metal 4. Only D3DMetal 4 runtimes have both.
     var metalBackend: MetalBackend?
 
     /// With DLSS, D3DMetal reports an NVIDIA GPU, so some games take other code paths
@@ -40,14 +40,14 @@ enum MetalBackend: String, Codable, CaseIterable {
         }
     }
 
-    /// Whether the game runs on Metal 4. Automatic follows the game's recipe
-    /// (D3DM_MTL4=0 keeps it on Metal 3); the player's choice wins over the recipe.
+    /// Whether the game runs on Metal 4. Automatic is Metal 3, except for a game whose
+    /// recipe has D3DM_MTL4=1 (tested on Metal 4); the player's choice wins over the recipe.
     static func usesMetal4(_ choice: MetalBackend?, recipe: String?, macOS: Int = macOS) -> Bool {
         guard macOS >= 27 else { return false }
         switch choice {
         case .metal3: return false
         case .metal4: return true
-        case nil: return recipe != "0"
+        case nil: return recipe == "1"
         }
     }
 }

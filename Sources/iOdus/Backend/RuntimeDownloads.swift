@@ -105,8 +105,8 @@ struct RuntimeDownload: Sendable, Equatable, Identifiable {
                                       sha256: base.sha256, size: base.size, unpackedBytes: base.unpackedBytes)
         variant.baseID = base.id
         variant.d3dmetal = d3dmetal
-        // Apple: D3DMetal 4 runs on macOS 15+; only its Metal 4 backend needs 27,
-        // and the runtime turns that off (D3DM_MTL4=0). Tested on 26.6 (Forza Horizon 6).
+        // Apple: D3DMetal 4 runs on macOS 15+; only its Metal 4 backend needs 27, and games
+        // use Metal 3 unless the player chooses Metal 4 (MetalBackend). Tested on 26.6 (Forza Horizon 6).
         variant.minimumMacOS = 26
         return variant
     }

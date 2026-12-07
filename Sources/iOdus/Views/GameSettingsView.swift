@@ -63,7 +63,7 @@ struct GameSettingsView: View {
             Spacer()
             if row == .retina {
                 SwitchView(on: options.retina, scale: s)
-            } else if row == .dlss, model.runtime(for: game).supportsDLSS {
+            } else if row == .dlss {
                 SwitchView(on: GameOptions.wantsDLSS(options.dlss, recipe: GameCompat.environment(for: game.id)["D3DM_ENABLE_METALFX"]),
                            scale: s)
             } else if row == .antiCheat {
@@ -91,10 +91,6 @@ struct GameSettingsView: View {
                          : "The default runtime: \(runtime.displayName)."],
                     own ? "Change" : "Default")
         case .metalBackend:
-            let symbol = "cube.transparent"
-            guard model.runtime(for: game).hasMetalBackendChoice else {
-                return (symbol, "Metal backend", ["Only D3DMetal 4 runtimes can choose a Metal backend."], nil)
-            }
             let macOS = MetalBackend.macOS
             let recipe = GameCompat.environment(for: game.id)["D3DM_MTL4"]
             let used = MetalBackend.usesMetal4(options.metalBackend, recipe: recipe) ? MetalBackend.metal4 : .metal3
@@ -105,11 +101,8 @@ struct GameSettingsView: View {
                 detail = ["Automatic: this game uses \(used.title)."]
             }
             if macOS < 27 { detail.append("Metal 4 needs macOS 27. This Mac has macOS \(macOS), so games use Metal 3.") }
-            return (symbol, "Metal backend", detail, options.metalBackend?.title ?? "Automatic")
+            return ("cube.transparent", "Metal backend", detail, options.metalBackend?.title ?? "Automatic")
         case .dlss:
-            guard model.runtime(for: game).supportsDLSS else {
-                return ("sparkles", "DLSS through MetalFX", ["Only D3DMetal runtimes with Apple's MetalFX bridge offer DLSS."], nil)
-            }
             let recipe = GameCompat.environment(for: game.id)["D3DM_ENABLE_METALFX"]
             let detail = GameOptions.wantsDLSS(options.dlss, recipe: recipe)
                 ? "On: the game sees an NVIDIA GPU and can offer DLSS. Some games warn about the driver."

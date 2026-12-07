@@ -1609,9 +1609,18 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// The rows of a game's settings page: the Easy Anti-Cheat row only for a game that uses it.
+    /// The rows of a game's settings page: the Easy Anti-Cheat row only for a game that uses it,
+    /// the Metal backend and DLSS rows only for a runtime that has them.
     func gameSettingsRows(_ game: Game) -> [GameSettingsRow] {
-        GameSettingsRow.allCases.filter { $0 != .antiCheat || usesEasyAntiCheat(game) }
+        let runtime = runtime(for: game)
+        return GameSettingsRow.allCases.filter {
+            switch $0 {
+            case .metalBackend: runtime.hasMetalBackendChoice
+            case .dlss: runtime.supportsDLSS
+            case .antiCheat: usesEasyAntiCheat(game)
+            default: true
+            }
+        }
     }
 
     /// The focused row of the Game settings page.
@@ -1663,18 +1672,10 @@ final class AppModel: ObservableObject {
             gameOptions.set(game.id, options)
             if running { showToast("The display changes when you start the game again.", seconds: 5) }
         case .metalBackend:
-            guard runtime(for: game).hasMetalBackendChoice else {
-                showToast("Only D3DMetal 4 runtimes can choose a Metal backend.", seconds: 5)
-                return
-            }
             options.metalBackend = MetalBackend.nextChoice(after: options.metalBackend)
             gameOptions.set(game.id, options)
             if running { showToast("The Metal backend changes when you start the game again.", seconds: 5) }
         case .dlss:
-            guard runtime(for: game).supportsDLSS else {
-                showToast("This runtime has no MetalFX bridge for DLSS.", seconds: 5)
-                return
-            }
             let recipe = GameCompat.environment(for: game.id)["D3DM_ENABLE_METALFX"]
             let on = !GameOptions.wantsDLSS(options.dlss, recipe: recipe)
             options.dlss = on == GameOptions.wantsDLSS(nil, recipe: recipe) ? nil : on
