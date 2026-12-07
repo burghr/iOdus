@@ -145,6 +145,13 @@ struct InstallPromptView: View {
                     info("Free space", prompt.freeBytes.map(Bytes.text) ?? "Unknown", s,
                          warn: tooSmall(choice))
                     info("Folder", prompt.destination, s)
+                        .contentShape(Rectangle())
+                        .onTapGesture { model.changeInstallFolder(by: 1) }
+                    if prompt.folder != nil, model.downloads.availableFolders.count > 1 {
+                        Text("Press up or down, or click the folder, to choose another game folder.")
+                            .font(.system(size: 17 * s))
+                            .foregroundStyle(Theme.textSecondary)
+                    }
                     if tooSmall(choice) {
                         Text("There may not be enough free space for this game.")
                             .font(.system(size: 18 * s))

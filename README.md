@@ -61,7 +61,7 @@ or a fork of it. The Xbox account work is done by the backend,
 - **Cloud streaming:** Games on Xbox Cloud Gaming play in the official web player
   inside iOdus, with iOdus screens over the page.
 - **Status bar:** Notifications, controllers and their battery, and the network.
-- **Settings:** The install folder, full screen, update checks, the game runtimes,
+- **Settings:** The game folders, also on other drives, full screen, update checks, the game runtimes,
   Microsoft's Visual C++ runtime, and a log export without personal data.
 
 ## Requirements
@@ -289,7 +289,7 @@ The mouse can click all tiles and buttons.
 
 | Path | Content |
 |---|---|
-| `~/Games/iOdus/<title>` | Installed games (Settings can change the folder for new installs) |
+| `~/Games/iOdus/<title>` | Installed games (Settings > Games > Game folders can add more folders) |
 | `~/Library/Application Support/iOdus/state.json` | The download queue and the installed games |
 | `~/Library/Application Support/iOdus/Runtime/` | The GPTK runtime and, for development builds, the runtime DLLs |
 | `~/Library/Application Support/iOdus/Prefix/` | The Wine prefix of the GPTK runtime |

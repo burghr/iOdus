@@ -74,18 +74,87 @@ final class DownloadManager {
     }
 
     private let stateFile: URL
+    /// The default folder for new installs. It is always one of `folders`.
     private(set) var installRoot: URL
+    /// The game folders, in the order of the Game folders page.
+    private(set) var folders: [URL]
+    var defaults = UserDefaults.standard
+    /// Where macOS mounts other drives. Only a test changes it.
+    private let volumes: String
 
-    /// Changes the folder for new installs. Games that are installed stay where they are.
-    func setInstallRoot(_ url: URL) {
-        installRoot = url
-        UserDefaults.standard.set(url.path, forKey: Self.installRootKey)
+    nonisolated static let foldersKey = "gameFolders"
+
+    /// Without `installRoot`, the folders come from the settings.
+    init(stateFile: URL = DownloadManager.defaultStateFile, installRoot: URL? = nil, volumes: String = "/Volumes") {
+        self.stateFile = stateFile
+        self.volumes = volumes
+        let root = installRoot ?? Self.installRoot
+        self.installRoot = root
+        folders = [root]
+        load()
+        guard installRoot == nil else { return }
+        // Before iOdus had more than one folder, a change of the folder left the installed
+        // games in the old one. So the first list also has the folders of these games.
+        let saved = defaults.stringArray(forKey: Self.foldersKey)
+            ?? installs.values.filter { $0.parentId == nil }.map { ($0.path as NSString).deletingLastPathComponent }.sorted()
+        for path in saved where !folders.contains(where: { Self.clean($0.path) == Self.clean(path) }) {
+            folders.append(URL(fileURLWithPath: path, isDirectory: true))
+        }
     }
 
-    init(stateFile: URL = DownloadManager.defaultStateFile, installRoot: URL = DownloadManager.installRoot) {
-        self.stateFile = stateFile
-        self.installRoot = installRoot
-        load()
+    // MARK: - Game folders
+
+    nonisolated static func clean(_ path: String) -> String {
+        URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath().path
+    }
+
+    /// Makes a game folder the default for new installs. Installed games stay where they are.
+    func setInstallRoot(_ url: URL) {
+        installRoot = url
+        defaults.set(url.path, forKey: Self.installRootKey)
+        saveFolders()
+    }
+
+    /// Adds a game folder. Returns the reason when iOdus cannot use it.
+    func addFolder(_ url: URL) -> String? {
+        if folders.contains(where: { Self.clean($0.path) == Self.clean(url.path) }) { return "This folder is in the list." }
+        if GameConfig.configFile(in: url) != nil {
+            return "This is the folder of one game. Choose the folder that contains it."
+        }
+        guard FileManager.default.isWritableFile(atPath: url.path) else { return "iOdus cannot write to this folder." }
+        folders.append(url)
+        saveFolders()
+        return nil
+    }
+
+    /// Takes a folder off the list. The files stay, and so do the records of its games.
+    func removeFolder(_ url: URL) {
+        guard url != installRoot else { return }
+        folders.removeAll { $0 == url }
+        saveFolders()
+    }
+
+    private func saveFolders() {
+        defaults.set(folders.map(\.path), forKey: Self.foldersKey)
+    }
+
+    /// The name of the drive of a path when the drive is not connected, else nil.
+    func missingDrive(_ path: String) -> String? {
+        let root = volumes + "/"
+        guard path.hasPrefix(root), let name = path.dropFirst(root.count).split(separator: "/").first,
+              !FileManager.default.fileExists(atPath: root + name) else { return nil }
+        return String(name)
+    }
+
+    /// The folders for a new install: the default first, without the drives that are not connected.
+    var availableFolders: [URL] {
+        ([installRoot] + folders.filter { $0 != installRoot }).filter { missingDrive($0.path) == nil }
+    }
+
+    /// The number of installed games in a game folder.
+    func gameCount(in folder: URL) -> Int {
+        let root = Self.clean(folder.path)
+        return installs.values.filter { $0.parentId == nil && Self.clean(($0.path as NSString).deletingLastPathComponent) == root }.count
     }
 
     // MARK: - Queries
@@ -100,27 +169,28 @@ final class DownloadManager {
 
     func task(_ productId: String) -> DownloadTask? { tasks.first { $0.id == productId } }
 
-    /// A folder name from the title, unique in the install root.
-    func destination(for title: String, productId: String) -> URL {
+    /// A folder name from the title, unique in the game folder (nil: the default folder).
+    func destination(for title: String, productId: String, in folder: URL? = nil) -> URL {
+        let root = folder ?? installRoot
         let allowed = CharacterSet.alphanumerics.union(.init(charactersIn: " -_.&'()"))
         var name = String(title.unicodeScalars.filter { allowed.contains($0) }).trimmingCharacters(in: .whitespaces)
         if name.isEmpty || name.hasPrefix(".") { name = productId }
         let used = Set(tasks.map(\.destination) + installs.values.map(\.path))
-        var url = installRoot.appendingPathComponent(name, isDirectory: true)
+        var url = root.appendingPathComponent(name, isDirectory: true)
         if used.contains(url.path) || (FileManager.default.fileExists(atPath: url.path) && installs[productId] == nil) {
-            url = installRoot.appendingPathComponent("\(name) (\(productId))", isDirectory: true)
+            url = root.appendingPathComponent("\(name) (\(productId))", isDirectory: true)
         }
         return url
     }
 
     // MARK: - Actions
 
-    func enqueue(game: Game, choice: InstallChoice) {
+    func enqueue(game: Game, choice: InstallChoice, folder: URL? = nil) {
         if let index = tasks.firstIndex(where: { $0.id == game.id }) {
             if tasks[index].status == .complete { tasks.remove(at: index) } else { resume(game.id); return }
         }
         let task = DownloadTask(id: game.id, title: game.title, contentId: choice.contentId,
-                                destination: destination(for: game.title, productId: game.id).path,
+                                destination: destination(for: game.title, productId: game.id, in: folder).path,
                                 tileArt: game.tileArt, total: choice.downloadBytes)
         tasks.append(task)
         changed()
@@ -223,6 +293,14 @@ final class DownloadManager {
         guard runningID == nil, let cli,
               let index = tasks.firstIndex(where: { $0.status == .queued }) else { return }
         let task = tasks[index]
+        if let drive = missingDrive(task.destination) {
+            tasks[index].status = .failed
+            tasks[index].error = "The drive \(drive) is not connected."
+            tasks[index].phase = "The download could not start"
+            changed()
+            startNext()
+            return
+        }
         // A download from an earlier iOdus (for example after a force quit) can
         // still run and hold the lock of the folder. Stop it first; its files stay.
         let orphans = Orphans.find(cli: cli.url, arguments: ["streaming", task.id])
@@ -248,7 +326,11 @@ final class DownloadManager {
             }
             return
         }
-        try? FileManager.default.createDirectory(at: installRoot, withIntermediateDirectories: true)
+        // An add-on goes into the folder of its game, which exists.
+        if task.parentId == nil {
+            try? FileManager.default.createDirectory(atPath: (task.destination as NSString).deletingLastPathComponent,
+                                                     withIntermediateDirectories: true)
+        }
         let args = ["streaming", task.id, task.destination,
                     "--parallel", String(parallel), "--market", market,
                     "--selected-content-id", task.contentId,
@@ -348,8 +430,11 @@ final class DownloadManager {
     private func load() {
         guard let data = try? Data(contentsOf: stateFile),
               let state = try? JSONDecoder().decode(SavedState.self, from: data) else { return }
-        // A game folder that the user deleted is not installed.
-        installs = state.installs.filter { FileManager.default.fileExists(atPath: $0.value.path) }
+        // A game folder that the user deleted is not installed. A game on a drive that is
+        // not connected stays in the list.
+        installs = state.installs.filter {
+            FileManager.default.fileExists(atPath: $0.value.path) || missingDrive($0.value.path) != nil
+        }
         tasks = state.tasks.map { task in
             var task = task
             if [.queued, .running, .paused].contains(task.status) {
@@ -397,9 +482,14 @@ final class DownloadManager {
         if let task = tasks.first(where: { $0.parentId == productId && $0.status != .complete }) {
             throw BackendError.failed("A download of \(task.title) is in the list. Remove it first.")
         }
+        if let drive = missingDrive(install.path) {
+            throw BackendError.failed("The drive \(drive) is not connected.")
+        }
         if FileManager.default.fileExists(atPath: install.path) {
-            if let problem = Self.uninstallProblem(path: install.path, installRoot: installRoot.path) {
-                throw BackendError.failed(problem)
+            for folder in folders {
+                if let problem = Self.uninstallProblem(path: install.path, installRoot: folder.path) {
+                    throw BackendError.failed(problem)
+                }
             }
             try FileManager.default.removeItem(atPath: install.path)
         }
@@ -414,11 +504,11 @@ final class DownloadManager {
 
     // MARK: Rescan
 
-    /// What a rescan of the install folder changed.
+    /// What a rescan of the game folders changed.
     struct RescanResult: Equatable {
         var added: [InstalledGame] = []
         var copies: [String] = []       // Folders of a game that has a record with another folder
-        var forgotten: [String] = []    // Titles whose folder in the install folder is gone
+        var forgotten: [String] = []    // Titles whose folder in a game folder is gone
     }
 
     /// The product ID in MicrosoftGame.Config: the first <StoreId> that is not
@@ -435,16 +525,25 @@ final class DownloadManager {
         return nil
     }
 
-    /// Finds game folders in the install folder that have no record, for
-    /// example after a fresh install of iOdus. It also forgets records whose
-    /// folder in the install folder is gone. It never deletes files.
+    /// Finds games in the game folders that have no record, for example after a
+    /// fresh install of iOdus. It also forgets records whose folder in a game
+    /// folder is gone. It never deletes files.
     /// `titles` gives the library names; a folder of an unknown game keeps its folder name.
     func rescan(titles: [String: String]) -> RescanResult {
-        let fm = FileManager.default
         var result = RescanResult()
-        let root = installRoot.standardizedFileURL.resolvingSymlinksInPath()
+        for folder in folders { rescan(folder, titles: titles, result: &result) }
+        if !result.added.isEmpty || !result.forgotten.isEmpty {
+            save()
+            onChange?()
+        }
+        return result
+    }
+
+    private func rescan(_ gameFolder: URL, titles: [String: String], result: inout RescanResult) {
+        let fm = FileManager.default
+        let root = gameFolder.standardizedFileURL.resolvingSymlinksInPath()
         // An unmounted drive: do not forget the games on it.
-        guard fm.fileExists(atPath: root.path) else { return result }
+        guard fm.fileExists(atPath: root.path) else { return }
         let rootPath = root.path.hasSuffix("/") ? root.path : root.path + "/"
 
         for (id, install) in installs.sorted(by: { $0.key < $1.key }) {
@@ -476,11 +575,6 @@ final class DownloadManager {
             installs[id] = game
             result.added.append(game)
         }
-        if !result.added.isEmpty || !result.forgotten.isEmpty {
-            save()
-            onChange?()
-        }
-        return result
     }
 
     /// The size of a folder on disk, for the uninstall prompt.
@@ -521,7 +615,9 @@ enum Bytes {
         while !FileManager.default.fileExists(atPath: folder.path), folder.pathComponents.count > 1 {
             folder = folder.deletingLastPathComponent()
         }
-        let values = try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-        return values?.volumeAvailableCapacityForImportantUsage
+        let values = try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+        // The first value also counts files that macOS can remove, but it is 0 on drives such as exFAT.
+        if let bytes = values?.volumeAvailableCapacityForImportantUsage, bytes > 0 { return bytes }
+        return values?.volumeAvailableCapacity.map(Int64.init)
     }
 }

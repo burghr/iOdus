@@ -68,12 +68,16 @@ extension AppModel {
                 showToast("This game has no PC package that Xodus can install.", seconds: 8)
                 return
             }
-            if let free = Bytes.freeSpace(at: downloads.installRoot),
+            guard let folder = downloads.availableFolders.first else {
+                showToast("The drive of the game folder is not connected.", seconds: 8)
+                return
+            }
+            if let free = Bytes.freeSpace(at: folder),
                let needed = choice.installBytes ?? choice.downloadBytes, needed > free {
                 showToast("There is not enough free space for \(game.title).", seconds: 8)
                 return
             }
-            downloads.enqueue(game: game, choice: choice)
+            downloads.enqueue(game: game, choice: choice, folder: folder)
             showToast("\(game.title) is in the download queue.")
         } catch {
             showToast(error.localizedDescription, seconds: 8)

@@ -195,6 +195,8 @@ struct RootContent: View {
                         if let game = model.game(id) { GameDetailView(game: game, scale: s) }
                     case .saveBackups(let id):
                         if let game = model.game(id) { SaveBackupsView(game: game, scale: s) }
+                    case .gameFolders:
+                        GameFoldersView(scale: s)
                     case .runtimes(let id):
                         RuntimesView(gameID: id, scale: s)
                     case .gameSettings(let id):
@@ -322,7 +324,7 @@ struct RootContent: View {
             guard let row = model.focusedSettingsRow else { return [.init(.a, "Select"), .init(.b, "Back")] }
             switch row {
             case .account: return [.init(.a, "Sign out"), .init(.b, "Back")]
-            case .installFolder: return [.init(.a, "Change"), .init(.b, "Back"), .init(.x, "Show in Finder")]
+            case .installFolder: return [.init(.a, "Open"), .init(.b, "Back"), .init(.x, "Show in Finder")]
             case .rescan: return [.init(.a, "Rescan"), .init(.b, "Back")]
             case .runtime: return [.init(.a, "Runtimes"), .init(.b, "Back")]
             case .vcRuntime: return [.init(.a, model.vcRuntimeInstalled ? "Install again" : "Install"), .init(.b, "Back")]
@@ -378,6 +380,11 @@ struct RootContent: View {
         case .saveBackups:
             return model.saveBackupList.isEmpty ? [.init(.b, "Back")]
                 : [.init(.a, "Restore"), .init(.b, "Back"), .init(.x, "Delete")]
+        case .gameFolders:
+            guard let folder = model.focusedGameFolder else { return [.init(.a, "Add"), .init(.b, "Back")] }
+            let show = ButtonHint(.y, "Show in Finder")
+            return folder == model.downloads.installRoot ? [.init(.b, "Back"), show]
+                : [.init(.a, "Use for new games"), .init(.b, "Back"), .init(.x, "Remove from list"), show]
         case .runtimes(let id):
             let rows = model.runtimeRows(for: id)
             if model.runtimeIndex == -1 { return [.init(.a, "Switch"), .init(.b, "Back")] }

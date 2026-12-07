@@ -147,6 +147,14 @@ enum Snapshot {
                 destination: "~/Games/iOdus/\(game.title)",
                 freeBytes: 412_000_000_000)
         case "downloads": model.stack = [.home, .downloads]
+        case "gamefolders":
+            // The snapshot does not write the settings.
+            let suite = "iodus-snapshot"
+            UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+            model.downloads.defaults = UserDefaults(suiteName: suite)!
+            _ = model.downloads.addFolder(FileManager.default.temporaryDirectory)
+            model.stack = [.home, .settings, .gameFolders]
+            model.gameFolderIndex = 1
         case "settings":
             model.stack = [.home, .settings]
             model.settingsCategory = SettingsCategory.display.rawValue

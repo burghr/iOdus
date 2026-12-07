@@ -18,6 +18,7 @@ enum Screen: Hashable {
     case runtimes(Game.ID?)         // nil: the default runtime (Settings)
     case gameSettings(Game.ID)      // The runtime, Retina mode, and overlay of one game
     case compatibility(Game.ID)     // The recipe of one game, in words
+    case gameFolders                // The folders for game installs (Settings)
 }
 
 enum Direction {
@@ -78,6 +79,7 @@ struct InstallPrompt: Equatable {
     let game: Game
     var stage: Stage = .loading
     var focus = 0           // 0 = Install, 1 = Cancel
+    var folder: URL?        // The game folder of a new install
     var destination = ""
     var freeBytes: Int64?
 }
@@ -222,6 +224,7 @@ final class AppModel: ObservableObject {
     @Published var detailMediaIndex: Int?
     @Published var saveBackupList: [SaveBackup] = []
     @Published var backupIndex = 0
+    @Published var gameFolderIndex = 0
     /// The save locations. Tests set them to temporary folders.
     var saveBackupRoot = SaveBackups.standardRoot
     var savePrefixOverride: URL?
@@ -320,7 +323,7 @@ final class AppModel: ObservableObject {
 
     /// The stub of a launcher game (GameStub), for an installed game, or nil.
     func gameStub(_ game: Game) -> GameStub? {
-        guard let path = downloads.installs[game.id]?.path else { return nil }
+        guard let path = downloads.installs[game.id]?.path, downloads.missingDrive(path) == nil else { return nil }
         if let known = stubCache[path] { return known }
         let stub = GameStub.detect(in: URL(fileURLWithPath: path))
         stubCache[path] = .some(stub)
@@ -438,6 +441,8 @@ final class AppModel: ObservableObject {
         case .store: storeFocus = .search
         case .home: openLibrarySearch()
         case .downloads: cycleDownloadLimit()   // Y on Downloads: the next speed limit
+        case .gameFolders:
+            if let folder = focusedGameFolder { showGameFolder(folder) }
         default: break
         }
     }
@@ -755,24 +760,10 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func chooseInstallFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.canCreateDirectories = true
-        panel.prompt = "Use folder"
-        panel.message = "Choose the folder for new game installs."
-        panel.directoryURL = downloads.installRoot
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        downloads.setInstallRoot(url)
-        objectWillChange.send()
-        showToast("New games install to \(url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")).")
-    }
-
-    /// A on "Rescan install folder": add the games in the folder that have no record.
+    /// A on "Rescan game folders": add the games in the folders that have no record.
     func rescanInstallFolder() {
         guard !demo else {
-            showToast("Demo mode cannot rescan the install folder.")
+            showToast("Demo mode cannot rescan the game folders.")
             return
         }
         let titles = Dictionary(games.map { ($0.id.uppercased(), $0.title) }, uniquingKeysWith: { first, _ in first })
@@ -794,10 +785,6 @@ final class AppModel: ObservableObject {
             parts.append("Removed from the list, because the folder is gone: \(result.forgotten.joined(separator: ", ")).")
         }
         return parts.joined(separator: " ")
-    }
-
-    var installFolderText: String {
-        downloads.installRoot.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
     }
 
     // MARK: - Play
@@ -853,6 +840,10 @@ final class AppModel: ObservableObject {
             return
         }
         guard let path = downloads.installs[game.id]?.path else { return }
+        if let drive = downloads.missingDrive(path) {
+            showToast("\(game.title) is on the drive \(drive). Connect the drive, then try again.", seconds: 6)
+            return
+        }
         // A starter for another launcher (STEEP: Ubisoft Connect) cannot run here.
         if let stub = gameStub(game) {
             showToast(stub.note(for: game.title), seconds: 7)
@@ -998,7 +989,10 @@ final class AppModel: ObservableObject {
     /// `addOnAutoLimit` is not queued: a game can have add-ons of 100 GB.
     func syncAddOns() {
         guard !demo, let cli, addOnSync == nil else { return }
-        let work = games.filter { downloads.installs[$0.id]?.parentId == nil && downloads.installs[$0.id] != nil }
+        let work = games.filter {
+            guard let install = downloads.installs[$0.id] else { return false }
+            return install.parentId == nil && downloads.missingDrive(install.path) == nil
+        }
             .compactMap { game -> (Game, [AddOn])? in
                 let missing = (addOns[game.id] ?? []).filter {
                     !downloads.hasAddOn($0.id) && !addOnsWithoutPackage.contains($0.id)
@@ -1046,9 +1040,16 @@ final class AppModel: ObservableObject {
             return
         }
         var prompt = InstallPrompt(game: game)
-        prompt.destination = downloads.destination(for: game.title, productId: game.id).path
-            .replacingOccurrences(of: FileManager.default.homeDirectoryForCurrentUser.path, with: "~")
-        prompt.freeBytes = Bytes.freeSpace(at: downloads.installRoot)
+        if let task = downloads.task(game.id), task.status != .complete {
+            // A stopped download continues in its folder.
+            prompt.destination = Self.shortPath(task.destination)
+            prompt.freeBytes = Bytes.freeSpace(at: URL(fileURLWithPath: task.destination))
+        } else if let folder = downloads.availableFolders.first {
+            setFolder(folder, of: &prompt)
+        } else {
+            showToast("The drive of the game folder is not connected.", seconds: 6)
+            return
+        }
         installPrompt = prompt
         Task {
             do {
@@ -1105,7 +1106,7 @@ final class AppModel: ObservableObject {
             return
         }
         installPrompt = nil
-        downloads.enqueue(game: prompt.game, choice: choice)
+        downloads.enqueue(game: prompt.game, choice: choice, folder: prompt.folder)
         showToast("\(prompt.game.title) is in the download queue.")
     }
 
@@ -1138,6 +1139,8 @@ final class AppModel: ObservableObject {
             let count = installPrompt?.buttonCount ?? 2
             if direction == .left { installPrompt?.focus = max(0, (installPrompt?.focus ?? 0) - 1) }
             if direction == .right { installPrompt?.focus = min(count - 1, (installPrompt?.focus ?? 0) + 1) }
+            if direction == .up { changeInstallFolder(by: -1) }
+            if direction == .down { changeInstallFolder(by: 1) }
             return
         }
         switch screen {
@@ -1154,6 +1157,7 @@ final class AppModel: ObservableObject {
         case .achievementHub: moveHub(direction)
         case .detail: moveDetail(direction)
         case .saveBackups: moveBackups(direction)
+        case .gameFolders: moveGameFolders(direction)
         case .runtimes: moveRuntimes(direction)
         case .gameSettings: moveGameSettings(direction)
         case .compatibility(let id):
@@ -1234,7 +1238,7 @@ final class AppModel: ObservableObject {
             switch row {
             case .account: signOut()
             case .offlinePC: offlinePCAction()
-            case .installFolder: chooseInstallFolder()
+            case .installFolder: openGameFolders()
             case .rescan: rescanInstallFolder()
             case .downloadLimit: cycleDownloadLimit()
             case .runtime: openRuntimes(gameID: nil)
@@ -1289,6 +1293,7 @@ final class AppModel: ObservableObject {
             let actions = detailActions(for: game)
             guard detailIndex < actions.count else { return }
             detailAction(actions[detailIndex], game: game)
+        case .gameFolders: confirmGameFolder()
         case .saveBackups(let id):
             requestRestore(gameID: id)
         case .runtimes:
@@ -1373,7 +1378,7 @@ final class AppModel: ObservableObject {
         }
         // These lists scroll natively, so the wheel must not also move the focus.
         switch screen {
-        case .library, .achievementHub, .achievements, .friends, .saveBackups: return
+        case .library, .achievementHub, .achievements, .friends, .saveBackups, .gameFolders: return
         case .store where showsStoreResults: return
         default: break
         }
@@ -1434,12 +1439,12 @@ final class AppModel: ObservableObject {
             Task { await loadHistory(force: true) }
         case .saveBackups(let id):
             requestDelete(gameID: id)
+        case .gameFolders:
+            removeFocusedGameFolder()
         case .runtimes(nil):
             prepareFocusedRuntime()
         case .settings where focusedSettingsRow == .installFolder:
-            let root = downloads.installRoot
-            try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-            NSWorkspace.shared.activateFileViewerSelecting([root])
+            showGameFolder(downloads.installRoot)
         default:
             break
         }
