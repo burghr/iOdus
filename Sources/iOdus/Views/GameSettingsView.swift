@@ -9,7 +9,10 @@ struct GameSettingsView: View {
     let scale: CGFloat
 
     var body: some View {
-        let s = scale
+        GeometryReader { geo in page(scale, height: geo.size.height) }
+    }
+
+    private func page(_ s: CGFloat, height: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 10 * s) {
             HStack(alignment: .firstTextBaseline, spacing: 20 * s) {
                 Text("Game settings")
@@ -22,14 +25,21 @@ struct GameSettingsView: View {
                 .font(.system(size: 18 * s))
                 .foregroundStyle(Theme.textSecondary)
                 .padding(.bottom, 10 * s)
-            ForEach(Array(model.gameSettingsRows(game).enumerated()), id: \.element) { index, row in
-                if row == .showInFinder { Spacer().frame(height: 14 * s) }
-                rowView(row, s)
-                    .focusFrame(model.gameSettingsIndex == index, scale: s)
-                    .contentShape(Rectangle())
-                    .onTapGesture { model.tapGameSettings(index) }
+            // A row has one or two detail lines, so the snapshot shift is an estimate.
+            FocusScroll(focus: model.gameSettingsIndex, height: max(100 * s, height - 350 * s),
+                        snapshotShift: CGFloat(max(0, model.gameSettingsIndex - 7)) * 85 * s, scale: s) {
+                VStack(alignment: .leading, spacing: 10 * s) {
+                    ForEach(Array(model.gameSettingsRows(game).enumerated()), id: \.element) { index, row in
+                        if row == .showInFinder { Spacer().frame(height: 14 * s) }
+                        rowView(row, s)
+                            .focusFrame(model.gameSettingsIndex == index, scale: s)
+                            .contentShape(Rectangle())
+                            .onTapGesture { model.tapGameSettings(index) }
+                            .scrollAnchor(index)
+                    }
+                }
             }
-            Spacer()
+            Spacer(minLength: 0)
         }
         .foregroundStyle(Theme.textPrimary)
         .frame(maxWidth: 1100 * s, alignment: .leading)
@@ -161,6 +171,14 @@ struct GameSettingsView: View {
             return ("folder", "Show in Finder",
                     [path.isEmpty ? "Opens the folder of the game."
                                   : path.replacingOccurrences(of: NSHomeDirectory(), with: "~")], nil)
+        case .move:
+            if let move = model.downloads.move, move.productId == game.id {
+                return ("arrow.right.circle", "Move to another folder",
+                        ["Moving to \(AppModel.shortPath(move.target)): \(Bytes.text(move.completed)) of \(Bytes.text(move.total))"],
+                        "\(move.percent)%")
+            }
+            return ("arrow.right.circle", "Move to another folder",
+                    ["Moves the game files to another game folder, also on another drive."], nil)
         case .uninstall:
             return ("trash", "Uninstall",
                     ["Deletes the game files. The saves stay in the cloud and on this Mac."], nil)

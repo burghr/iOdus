@@ -84,7 +84,7 @@ struct GameOptionsStore {
 
 /// The rows of the Game settings page.
 enum GameSettingsRow: Int, CaseIterable {
-    case runtime, metalBackend, dlss, display, resetDisplay, retina, performance, antiCheat, showInFinder, uninstall
+    case runtime, metalBackend, dlss, display, resetDisplay, retina, performance, antiCheat, showInFinder, move, uninstall
 }
 
 extension PerformanceOverlayMode {

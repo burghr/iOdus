@@ -65,6 +65,8 @@ struct InstallPrompt: Equatable {
         case restoreBackup(SaveBackup)                  // 0 = Restore, 1 = Cancel
         case deleteBackup(SaveBackup)                   // 0 = Delete, 1 = Cancel
         case uninstall(path: String, bytes: Int64?)     // 0 = Uninstall, 1 = Cancel
+        case move(bytes: Int64?)                        // 0 = Move, 1 = Cancel
+        case stopMove                                   // 0 = Stop the move, 1 = Continue
         case offlinePC(changes: String?)                // Not a game: 0 = Make offline PC, 1 = Cancel
         case signOut                                    // Not a game: 0 = Sign out, 1 = Cancel
     }
@@ -548,6 +550,7 @@ final class AppModel: ObservableObject {
         Task { await loadCloudGames() }
         Task { await GameRecipes.refresh() }
         downloads.cli = cli
+        downloads.removeOldMoves()
         launcher.cli = cli
         if setup == nil { checkSetupAtStart() }
         account = .checking
@@ -844,6 +847,10 @@ final class AppModel: ObservableObject {
             showToast("\(game.title) is on the drive \(drive). Connect the drive, then try again.", seconds: 6)
             return
         }
+        if let move = downloads.move, move.productId == game.id {
+            showToast("iOdus moves \(game.title) now (\(move.percent)%). You can play it after the move.", seconds: 6)
+            return
+        }
         // A starter for another launcher (STEEP: Ubisoft Connect) cannot run here.
         if let stub = gameStub(game) {
             showToast(stub.note(for: game.title), seconds: 7)
@@ -1081,6 +1088,14 @@ final class AppModel: ObservableObject {
         case .uninstall:
             installPrompt = nil
             if prompt.focus == 0 { uninstallGame(prompt.game) }
+            return
+        case .move:
+            installPrompt = nil
+            if prompt.focus == 0, let folder = prompt.folder { moveGame(prompt.game, to: folder) }
+            return
+        case .stopMove:
+            installPrompt = nil
+            if prompt.focus == 0 { downloads.stopMove() }
             return
         case .offlinePC:
             installPrompt = nil
@@ -1378,7 +1393,7 @@ final class AppModel: ObservableObject {
         }
         // These lists scroll natively, so the wheel must not also move the focus.
         switch screen {
-        case .library, .achievementHub, .achievements, .friends, .saveBackups, .gameFolders: return
+        case .library, .achievementHub, .achievements, .friends, .saveBackups, .gameFolders, .gameSettings: return
         case .store where showsStoreResults: return
         default: break
         }
@@ -1724,6 +1739,9 @@ final class AppModel: ObservableObject {
             if let path = downloads.installs[game.id]?.path {
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
             }
+            return
+        case .move:
+            requestMove(game)
             return
         case .uninstall:
             requestUninstall(game)

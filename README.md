@@ -289,7 +289,7 @@ The mouse can click all tiles and buttons.
 
 | Path | Content |
 |---|---|
-| `~/Games/iOdus/<title>` | Installed games (Settings > Games > Game folders can add more folders) |
+| `~/Games/iOdus/<title>` | Installed games (Settings > Games > Game folders can add more folders; Game settings can move a game) |
 | `~/Library/Application Support/iOdus/state.json` | The download queue and the installed games |
 | `~/Library/Application Support/iOdus/Runtime/` | The GPTK runtime and, for development builds, the runtime DLLs |
 | `~/Library/Application Support/iOdus/Prefix/` | The Wine prefix of the GPTK runtime |

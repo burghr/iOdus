@@ -8,7 +8,7 @@ struct DownloadTask: Identifiable, Codable, Equatable {
     let id: String            // Store product ID
     let title: String
     let contentId: String
-    let destination: String
+    var destination: String
     var tileArt: URL?
     var status: DownloadStatus = .queued
     var phase = "Waiting in the queue"
@@ -32,10 +32,21 @@ struct InstalledGame: Codable, Equatable {
     let productId: String
     let title: String
     let contentId: String
-    let path: String
+    var path: String
     let installedAt: Date
     /// The game of an installed add-on (DLC). Nil for a game.
     var parentId: String? = nil
+}
+
+/// The progress of a move to another drive.
+struct GameMove: Equatable {
+    let productId: String
+    let title: String
+    let target: String
+    var completed: Int64 = 0
+    var total: Int64 = 0
+
+    var percent: Int { total > 0 ? Int(100 * completed / total) : 0 }
 }
 
 /// The install queue. One download runs at a time, like in Nexus.
@@ -57,6 +68,12 @@ final class DownloadManager {
     private var lastSequence: Int64 = -1
     private var terminalPhase: String?
     private var stopping = Set<String>()
+
+    /// The move of a game to another drive that runs now.
+    private(set) var move: GameMove?
+    private var moveControl: GameCopy.Control?
+    /// A test sets it to false, to copy also on the same drive.
+    var renamesOnSameDrive = true
 
     nonisolated static let installRootKey = "installRoot"
 
@@ -208,7 +225,7 @@ final class DownloadManager {
     @discardableResult
     func enqueueAddOn(_ addOn: AddOn, gameId: String, choice: InstallChoice) -> Bool {
         guard let game = installs[gameId], game.parentId == nil, choice.productId == addOn.id,
-              !hasAddOn(addOn.id) else { return false }
+              !hasAddOn(addOn.id), move?.productId != gameId else { return false }
         tasks.removeAll { $0.id == addOn.id && $0.status != .running }
         let task = DownloadTask(id: addOn.id, title: addOn.title, contentId: choice.contentId,
                                 destination: AddOnRules.destination(gamePath: game.path, addOnId: addOn.id).path,
@@ -269,8 +286,9 @@ final class DownloadManager {
         process?.send(#"{"schema":1,"command":"set-download-limit","kibPerSecond":\#(AppSettings.downloadLimitKiB)}"#)
     }
 
-    /// At app quit: stop the running download so that it can resume later.
+    /// At app quit: stop the running download so that it can resume later. A move stops, and the game stays.
     func stopForQuit() {
+        moveControl?.stop()
         if let id = runningID {
             stopping.insert(id)
             process?.interrupt()
@@ -282,6 +300,12 @@ final class DownloadManager {
 
     private func resume(_ id: String) {
         guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
+        if let move, (tasks[index].parentId ?? id) == move.productId {
+            tasks[index].status = .failed
+            tasks[index].error = "iOdus moves \(move.title) now. Try again after the move."
+            changed()
+            return
+        }
         tasks[index].status = .queued
         tasks[index].error = nil
         tasks[index].phase = "Waiting in the queue"
@@ -476,6 +500,7 @@ final class DownloadManager {
     /// Deletes the game folder and forgets the install. The saves are not in it.
     func uninstall(_ productId: String) throws {
         guard let install = installs[productId] else { throw BackendError.failed("The game is not installed.") }
+        if move?.productId == productId { throw BackendError.failed("iOdus moves this game now.") }
         if let task = task(productId), task.status != .complete {
             throw BackendError.failed("A download of this game is in the list. Remove it first.")
         }
@@ -500,6 +525,136 @@ final class DownloadManager {
         tasks.removeAll { $0.parentId == productId }
         save()
         onChange?()
+    }
+
+    // MARK: Move
+
+    /// The folder of an installed game after a move to a game folder. It keeps its name.
+    func moveDestination(_ productId: String, to folder: URL) -> URL? {
+        guard let install = installs[productId] else { return nil }
+        let name = (install.path as NSString).lastPathComponent
+        return [name, "\(name) (\(productId))"].map { folder.appendingPathComponent($0, isDirectory: true) }.first { url in
+            !FileManager.default.fileExists(atPath: url.path) && !tasks.contains { $0.destination == url.path }
+        }
+    }
+
+    /// The game folders that a game can move to.
+    func moveFolders(_ productId: String) -> [URL] {
+        guard let install = installs[productId] else { return [] }
+        let now = Self.clean((install.path as NSString).deletingLastPathComponent)
+        return availableFolders.filter { Self.clean($0.path) != now }
+    }
+
+    /// Moves an installed game, with its add-ons, to another game folder. On the same drive
+    /// the folder gets a new path at once. To another drive iOdus copies the files, then
+    /// changes the record, then deletes the old files. Until the copy is complete, the game
+    /// stays where it is. Throws `GameCopy.Stopped` after a stop.
+    func moveGame(_ productId: String, to folder: URL) async throws {
+        guard let install = installs[productId], install.parentId == nil else {
+            throw BackendError.failed("The game is not installed.")
+        }
+        if let move { throw BackendError.failed("iOdus moves \(move.title) now. Wait until this move is done.") }
+        if let task = tasks.first(where: { ($0.parentId ?? $0.id) == productId && [.queued, .running, .paused].contains($0.status) }) {
+            throw BackendError.failed("A download of \(task.title) runs. Wait, or stop it first.")
+        }
+        for path in [install.path, folder.path] {
+            if let drive = missingDrive(path) { throw BackendError.failed("The drive \(drive) is not connected.") }
+        }
+        // The move deletes the old folder, so the rules of an uninstall apply.
+        for root in folders {
+            if let problem = Self.uninstallProblem(path: install.path, installRoot: root.path) { throw BackendError.failed(problem) }
+        }
+        guard !(Self.clean(folder.path) + "/").hasPrefix(Self.clean(install.path) + "/") else {
+            throw BackendError.failed("The new folder is in the folder of the game.")
+        }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        guard let target = moveDestination(productId, to: folder) else {
+            throw BackendError.failed("\(AppModel.shortPath(folder.path)) already has a folder of this game.")
+        }
+        let source = URL(fileURLWithPath: install.path, isDirectory: true)
+        if renamesOnSameDrive, GameCopy.sameDrive(source, folder), rename(source.path, target.path) == 0 {
+            changePath(of: productId, from: source.path, to: target.path)
+            return
+        }
+
+        let control = GameCopy.Control()
+        moveControl = control
+        move = GameMove(productId: productId, title: install.title, target: target.path)
+        onChange?()
+        // The Mac must not sleep in the middle of a long copy.
+        let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled],
+                                                             reason: "Move a game to another drive")
+        defer {
+            ProcessInfo.processInfo.endActivity(activity)
+            move = nil
+            moveControl = nil
+            onChange?()
+        }
+        let staging = folder.appendingPathComponent(GameCopy.prefix + UUID().uuidString, isDirectory: true)
+        try await Task.detached(priority: .userInitiated) {
+            do {
+                var last = Date.distantPast
+                try GameCopy.copy(source, to: staging, control: control) { done, total in
+                    guard done == total || Date().timeIntervalSince(last) > 0.5 else { return }
+                    last = Date()
+                    Task { @MainActor in self.moveProgress(productId, done, total) }
+                }
+                if control.isStopped { throw GameCopy.Stopped() }
+                guard rename(staging.path, target.path) == 0 else {
+                    throw BackendError.failed("iOdus could not name the new folder: \(String(cString: strerror(errno))).")
+                }
+            } catch {
+                try? FileManager.default.removeItem(at: staging)
+                throw error
+            }
+        }.value
+        changePath(of: productId, from: source.path, to: target.path)
+        // With the hidden name, the next start of iOdus can complete a delete that did not end.
+        let old = source.deletingLastPathComponent().appendingPathComponent(GameCopy.prefix + UUID().uuidString)
+        let problem = await Task.detached {
+            do {
+                try FileManager.default.moveItem(at: source, to: old)
+                try FileManager.default.removeItem(at: old)
+                return nil as String?
+            } catch { return error.localizedDescription }
+        }.value
+        if let problem {
+            throw BackendError.failed("\(install.title) is in the new folder, but iOdus could not delete all the old files: \(problem)")
+        }
+    }
+
+    func stopMove() { moveControl?.stop() }
+
+    private func moveProgress(_ productId: String, _ done: Int64, _ total: Int64) {
+        guard move?.productId == productId else { return }
+        move?.completed = done
+        move?.total = total
+        onChange?()
+    }
+
+    /// The new path of a game, its add-ons, and their entries in the download list.
+    private func changePath(of productId: String, from old: String, to new: String) {
+        func changed(_ path: String) -> String {
+            path == old || path.hasPrefix(old + "/") ? new + path.dropFirst(old.count) : path
+        }
+        for (id, item) in installs where (item.parentId ?? id) == productId { installs[id]?.path = changed(item.path) }
+        for i in tasks.indices where (tasks[i].parentId ?? tasks[i].id) == productId {
+            tasks[i].destination = changed(tasks[i].destination)
+        }
+        save()
+        onChange?()
+    }
+
+    /// Deletes what a move left when iOdus ended in the middle of it.
+    func removeOldMoves() {
+        guard move == nil else { return }
+        let old = folders.flatMap { folder in
+            ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [])
+                .filter { $0.hasPrefix(GameCopy.prefix) && UUID(uuidString: String($0.dropFirst(GameCopy.prefix.count))) != nil }
+                .map { folder.appendingPathComponent($0) }
+        }
+        guard !old.isEmpty else { return }
+        Task.detached(priority: .utility) { for url in old { try? FileManager.default.removeItem(at: url) } }
     }
 
     // MARK: Rescan

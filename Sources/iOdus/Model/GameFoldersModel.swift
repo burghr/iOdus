@@ -100,16 +100,91 @@ extension AppModel {
 
     func setFolder(_ folder: URL, of prompt: inout InstallPrompt) {
         prompt.folder = folder
-        prompt.destination = Self.shortPath(downloads.destination(for: prompt.game.title, productId: prompt.game.id, in: folder).path)
+        let id = prompt.game.id
+        let new: URL?
+        if case .move = prompt.stage { new = downloads.moveDestination(id, to: folder) }
+        else { new = downloads.destination(for: prompt.game.title, productId: id, in: folder) }
+        prompt.destination = Self.shortPath((new ?? folder).path)
         prompt.freeBytes = Bytes.freeSpace(at: folder)
     }
 
-    /// Up and down in the install prompt: the next game folder. Other prompts have no folder.
+    /// The folders that the install prompt or the move prompt can choose.
+    func folderChoices(_ prompt: InstallPrompt) -> [URL] {
+        if case .move = prompt.stage { return downloads.moveFolders(prompt.game.id) }
+        return downloads.availableFolders
+    }
+
+    /// Up and down in the install and move prompts: the next game folder. Other prompts have no folder.
     func changeInstallFolder(by step: Int) {
-        let folders = downloads.availableFolders
-        guard var prompt = installPrompt, let folder = prompt.folder, folders.count > 1,
+        guard var prompt = installPrompt, let folder = prompt.folder else { return }
+        let folders = folderChoices(prompt)
+        guard folders.count > 1,
               let index = folders.firstIndex(of: folder) else { return }
         setFolder(folders[(index + step + folders.count) % folders.count], of: &prompt)
         installPrompt = prompt
+    }
+
+    // MARK: Move a game
+
+    /// True when the move to the folder of the prompt is only a new name, not a copy.
+    func movesOnSameDrive(_ prompt: InstallPrompt) -> Bool {
+        guard let folder = prompt.folder, let path = downloads.installs[prompt.game.id]?.path else { return false }
+        return GameCopy.sameDrive(URL(fileURLWithPath: path), folder)
+    }
+
+    /// A on "Move to another folder": choose the folder first. While the move runs, A can stop it.
+    func requestMove(_ game: Game) {
+        var prompt = InstallPrompt(game: game)
+        if downloads.move?.productId == game.id {
+            prompt.stage = .stopMove
+            prompt.focus = 1
+            installPrompt = prompt
+            return
+        }
+        guard let path = downloads.installs[game.id]?.path else { return }
+        if let drive = downloads.missingDrive(path) {
+            showToast("The drive \(drive) is not connected.")
+            return
+        }
+        guard playState.gameID != game.id, uploadingSaves != game.id else {
+            showToast("Stop \(game.title) first.")
+            return
+        }
+        guard let folder = downloads.moveFolders(game.id).first else {
+            showToast("There is no other folder. Add one in Settings > Games > Game folders.", seconds: 6)
+            return
+        }
+        prompt.stage = .move(bytes: nil)
+        setFolder(folder, of: &prompt)
+        installPrompt = prompt
+        Task.detached {
+            let bytes = try? GameCopy.size(URL(fileURLWithPath: path))
+            await MainActor.run {
+                guard let bytes, self.installPrompt?.game.id == game.id, self.installPrompt?.stage == .move(bytes: nil) else { return }
+                self.installPrompt?.stage = .move(bytes: bytes)
+            }
+        }
+    }
+
+    func moveGame(_ game: Game, to folder: URL) {
+        guard !demo else {
+            showToast("Demo mode cannot move games.")
+            return
+        }
+        // A game can start between the question and the answer.
+        guard playState.gameID != game.id, uploadingSaves != game.id else {
+            showToast("Stop \(game.title) first.")
+            return
+        }
+        Task {
+            do {
+                try await downloads.moveGame(game.id, to: folder)
+                showToast("\(game.title) is now in \(Self.shortPath(folder.path)).", seconds: 6)
+            } catch is GameCopy.Stopped {
+                showToast("The move stopped. \(game.title) stays where it was.", seconds: 6)
+            } catch {
+                showToast(error.localizedDescription, seconds: 10)
+            }
+        }
     }
 }

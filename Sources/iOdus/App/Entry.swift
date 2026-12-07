@@ -211,7 +211,7 @@ enum Snapshot {
             }
             model.historyState = .ready
             model.stack = [.home, .achievementHub]
-        case "gamesettings":
+        case "gamesettings", "movegame":
             // A game with its own overlay; the snapshot does not write the settings.
             let game = model.games.first { $0.installState == .installed } ?? model.games[0]
             let suite = "iodus-snapshot"
@@ -226,6 +226,16 @@ enum Snapshot {
             model.runtimes = [.from(manifest: d3dm4, root: URL(fileURLWithPath: "/nonexistent/d3dm4"),
                                     prefix: URL(fileURLWithPath: "/nonexistent/prefix"), usesBundle: false)]
             model.stack = [.home, .detail(game.id), .gameSettings(game.id)]
+            if screen == "movegame" {
+                model.gameSettingsIndex = model.gameSettingsRows(game).firstIndex(of: .move) ?? 0
+                var prompt = InstallPrompt(game: game)
+                prompt.stage = .move(bytes: 48_200_000_000)
+                prompt.folder = URL(fileURLWithPath: "/Volumes/Games SSD/iOdus")
+                prompt.destination = "/Volumes/Games SSD/iOdus/\(game.title)"
+                prompt.freeBytes = 812_000_000_000
+                model.installPrompt = prompt
+                break
+            }
             model.gameSettingsIndex = GameSettingsRow.metalBackend.rawValue
         case "runtimes", "runtimesgame":
             let sample = RuntimeManifest(id: "crossover-26.3", name: "CrossOver 26.3 Wine", wineVersion: "11.0",

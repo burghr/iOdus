@@ -193,6 +193,31 @@ struct InstallPromptView: View {
                         .fixedSize(horizontal: false, vertical: true)
                     info("Folder", path.replacingOccurrences(of: NSHomeDirectory(), with: "~"), s)
                     info("Frees", bytes.map(Bytes.text) ?? "Measuring…", s)
+                case .move(let bytes):
+                    let same = model.movesOnSameDrive(prompt)
+                    info("Size", bytes.map(Bytes.text) ?? "Measuring…", s)
+                    if !same {
+                        info("Free space", prompt.freeBytes.map(Bytes.text) ?? "Unknown", s,
+                             warn: (prompt.freeBytes ?? .max) < (bytes ?? 0))
+                    }
+                    info("New folder", prompt.destination, s)
+                        .contentShape(Rectangle())
+                        .onTapGesture { model.changeInstallFolder(by: 1) }
+                    if model.folderChoices(prompt).count > 1 {
+                        Text("Press up or down, or click the folder, to choose another game folder.")
+                            .font(.system(size: 17 * s))
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    Text(same ? "Both folders are on the same drive, so the move takes only a moment."
+                              : "You cannot play the game during the move. If you quit iOdus, the move stops and the game stays where it is.")
+                        .font(.system(size: 17 * s))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                case .stopMove:
+                    Text("The game stays in its old folder. iOdus deletes the files that it copied to the new folder.")
+                        .font(.system(size: 20 * s))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 case .offlinePC(let changes):
                     Text("Microsoft allows one offline PC for each account. If a different PC is the offline PC now, it loses its offline play.")
                         .font(.system(size: 20 * s))
@@ -227,6 +252,12 @@ struct InstallPromptView: View {
                     } else if case .uninstall = prompt.stage {
                         button("Uninstall", index: 0, enabled: true, s)
                         button("Cancel", index: 1, enabled: true, s)
+                    } else if case .move = prompt.stage {
+                        button("Move", index: 0, enabled: true, s)
+                        button("Cancel", index: 1, enabled: true, s)
+                    } else if case .stopMove = prompt.stage {
+                        button("Stop the move", index: 0, enabled: true, s)
+                        button("Continue", index: 1, enabled: true, s)
                     } else if case .signOut = prompt.stage {
                         button("Sign out", index: 0, enabled: true, s)
                         button("Cancel", index: 1, enabled: true, s)
@@ -260,6 +291,8 @@ struct InstallPromptView: View {
         case .restoreBackup: return "Restore this save?"
         case .deleteBackup: return "Delete this backup?"
         case .uninstall: return "Uninstall \(prompt.game.title)?"
+        case .move: return "Move \(prompt.game.title)?"
+        case .stopMove: return "Stop the move?"
         case .offlinePC: return "Make this Mac the offline PC?"
         case .signOut: return "Sign out of Xbox?"
         default: break
@@ -298,7 +331,7 @@ struct InstallPromptView: View {
         // In a save conflict, both saves are real choices: no button is the default.
         var primary = index == 0
         switch prompt.stage {
-        case .saveConflict, .restoreBackup, .deleteBackup, .offlinePC: primary = false
+        case .saveConflict, .restoreBackup, .deleteBackup, .offlinePC, .stopMove: primary = false
         default: break
         }
         return Text(title)
