@@ -179,6 +179,44 @@ extension AppModel {
         }
     }
 
+    /// The newer release of the runtime that the game uses, or nil.
+    func runtimeUpdate(for game: Game) -> RuntimeDownload? {
+        let id = runtime(for: game).id
+        guard runtimes.contains(where: { $0.id == id }) else { return nil }
+        return availableDownloads.first { $0.id == id }
+    }
+
+    /// The note on the page of an installed game while its runtime has an update, or nil.
+    func runtimeUpdateNote(for game: Game) -> String? {
+        guard game.installState == .installed, let update = runtimeUpdate(for: game) else { return nil }
+        return "An update of the game runtime is available: \(update.name), release \(update.release). "
+            + "Install it in Settings > Runtimes > Game runtime."
+    }
+
+    /// Before a game start: asks if the player wants the runtime update first.
+    /// false: there is no update, or the player skipped it.
+    func askForRuntimeUpdate(_ game: Game) -> Bool {
+        guard let update = runtimeUpdate(for: game), !skippedRuntimeUpdates.contains(update.releaseKey) else { return false }
+        var prompt = InstallPrompt(game: game)
+        prompt.stage = .runtimeUpdate(update, installed: installedRelease(update.id) ?? 0)
+        installPrompt = prompt
+        return true
+    }
+
+    /// Downloads the update and shows the runtimes page with the progress.
+    func updateRuntime(_ download: RuntimeDownload) {
+        openRuntimes(gameID: nil)
+        runtimeFamily = download.family
+        runtimeIndex = runtimeRows(for: nil).firstIndex(of: .available(download)) ?? runtimeIndex
+        downloadRuntime(download)
+    }
+
+    /// A game must not start while iOdus replaces its runtime.
+    func runtimeInstallBlock(_ game: Game) -> String? {
+        guard let download = runtimeDownload, download.id == runtime(for: game).id else { return nil }
+        return "iOdus updates the runtime of \(game.title) now. You can play after the update."
+    }
+
     func runtimeRows(for gameID: Game.ID?) -> [RuntimeRow] {
         runtimeRows(for: gameID, family: runtimeFamily)
     }
@@ -340,6 +378,7 @@ extension AppModel {
         // A download from a game page: the game uses the new runtime when it is installed.
         var gameID: Game.ID?
         if case .runtimes(let id) = screen { gameID = id }
+        let isUpdate = runtimes.contains { $0.id == download.id }
         runtimeDownload = RuntimeDownloadState(id: download.id, total: download.neededBytes - download.unpackedBytes)
         Task {
             do {
@@ -350,6 +389,8 @@ extension AppModel {
                 }, installing: { self.runtimeDownload?.installing = true })
                 if let gameID, let game = game(gameID), let runtime = runtimes.first(where: { $0.id == download.id }) {
                     useRuntime(runtime, for: game)
+                } else if isUpdate {
+                    showToast("\(download.displayName) is updated to release \(download.release).", seconds: 6)
                 } else {
                     showToast("\(download.displayName) is installed. Choose it as the default or on a game page.", seconds: 6)
                 }

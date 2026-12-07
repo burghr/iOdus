@@ -171,6 +171,18 @@ struct InstallPromptView: View {
                     Text("iOdus keeps a backup copy of the Mac save before it downloads the cloud save.")
                         .font(.system(size: 17 * s))
                         .foregroundStyle(Theme.textSecondary)
+                case .runtimeUpdate(let download, let installed):
+                    Text("There is a newer release of the runtime that \(prompt.game.title) uses. The update can fix problems in games.")
+                        .font(.system(size: 20 * s))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    info("Runtime", download.name, s)
+                    info("Release", "\(download.release) (installed: \(installed))", s)
+                    info("Download", Bytes.text(download.downloadBytes), s)
+                    Text("Your saves and game settings stay. With \"Play now\", iOdus asks again after its next start.")
+                        .font(.system(size: 17 * s))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 case .restoreBackup(let backup):
                     Text("The backup replaces the save of \(prompt.game.title) on this Mac. iOdus first makes a backup of the current Mac save, so that you can undo the restore.")
                         .font(.system(size: 20 * s))
@@ -268,6 +280,10 @@ struct InstallPromptView: View {
                         button("Use cloud save", index: 0, enabled: true, s)
                         button("Keep Mac save", index: 1, enabled: true, s)
                         button("Cancel", index: 2, enabled: true, s)
+                    } else if case .runtimeUpdate = prompt.stage {
+                        button("Update", index: 0, enabled: true, s)
+                        button("Play now", index: 1, enabled: true, s)
+                        button("Cancel", index: 2, enabled: true, s)
                     } else if case .failed = prompt.stage {
                         button("Close", index: 0, enabled: true, s)
                     } else {
@@ -288,6 +304,7 @@ struct InstallPromptView: View {
     private var title: String {
         switch prompt.stage {
         case .saveConflict: return "Which save of \(prompt.game.title)?"
+        case .runtimeUpdate: return "Update the game runtime?"
         case .restoreBackup: return "Restore this save?"
         case .deleteBackup: return "Delete this backup?"
         case .uninstall: return "Uninstall \(prompt.game.title)?"

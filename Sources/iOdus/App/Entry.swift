@@ -136,6 +136,12 @@ enum Snapshot {
             var prompt = InstallPrompt(game: game)
             prompt.stage = .saveConflict(local: Date().addingTimeInterval(-7200), cloud: Date().addingTimeInterval(-86400))
             model.installPrompt = prompt
+        case "runtimeupdate":
+            let game = model.games[1]
+            model.stack = [.home, .detail(game.id)]
+            var prompt = InstallPrompt(game: game)
+            prompt.stage = .runtimeUpdate(.crossoverD3DMetal4, installed: RuntimeDownload.crossoverD3DMetal4.release - 1)
+            model.installPrompt = prompt
         case "install":
             let game = model.games[3]
             model.stack = [.home, .detail(game.id)]

@@ -92,6 +92,12 @@ struct GameDetailView: View {
                         .foregroundStyle(Theme.textSecondary)
                         .padding(.top, 8 * s)
                 }
+                if let note = model.runtimeUpdateNote(for: game) {
+                    Label(note, systemImage: "arrow.down.circle")
+                        .font(.system(size: 17 * s))
+                        .foregroundStyle(Theme.textSecondary)
+                        .padding(.top, 8 * s)
+                }
                 if game.installState == .installed && model.isUnityGame(game) {
                     Label("Use Borderless in the game settings. Exclusive full screen is not stable with D3DMetal.",
                           systemImage: "info.circle")

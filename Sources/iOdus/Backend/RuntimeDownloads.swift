@@ -57,6 +57,7 @@ struct RuntimeDownload: Sendable, Equatable, Identifiable {
     var fex: FEXPackage? = nil
 
     var displayName: String { "\(name) (Wine \(wineVersion))" }
+    var releaseKey: String { "\(id)-\(release)" }
     /// The size of all files of the download.
     var downloadBytes: Int64 {
         if let fex { return fex.archives.reduce(0) { $0 + $1.size } }

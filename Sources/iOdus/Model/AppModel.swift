@@ -62,6 +62,7 @@ struct InstallPrompt: Equatable {
         case ready(InstallChoice)
         case failed(String)
         case saveConflict(local: Date?, cloud: Date?)   // Not an install: choose a save before Play
+        case runtimeUpdate(RuntimeDownload, installed: Int) // Before Play: 0 = Update, 1 = Play now, 2 = Cancel
         case restoreBackup(SaveBackup)                  // 0 = Restore, 1 = Cancel
         case deleteBackup(SaveBackup)                   // 0 = Delete, 1 = Cancel
         case uninstall(path: String, bytes: Int64?)     // 0 = Uninstall, 1 = Cancel
@@ -74,6 +75,7 @@ struct InstallPrompt: Equatable {
     /// 0 = Install, 1 = Cancel; for a save conflict 0 = cloud, 1 = Mac, 2 = Cancel.
     var buttonCount: Int {
         if case .saveConflict = stage { return 3 }
+        if case .runtimeUpdate = stage { return 3 }
         if case .failed = stage { return 1 }     // 0 = Close
         return 2
     }
@@ -133,6 +135,9 @@ final class AppModel: ObservableObject {
     /// The runtime download that runs now, and the downloads that iOdus offers.
     @Published var runtimeDownload: RuntimeDownloadState?
     var runtimeDownloadCatalog: [RuntimeDownload] = RuntimeDownload.catalog
+    /// The runtime updates ("<id>-<release>") that the player skipped with "Play now".
+    /// iOdus asks again after its next start.
+    var skippedRuntimeUpdates: Set<String> = []
 
     // Friends
     @Published var friends: [Friend] = []
@@ -859,12 +864,17 @@ final class AppModel: ObservableObject {
         if !hasReadyRuntime || RosettaStatus.detect() == .missing, openSetup() {
             return
         }
+        if let reason = runtimeInstallBlock(game) {
+            showToast(reason, seconds: 6)
+            return
+        }
         // Without internet, only a game with a valid offline license can start.
         let offline = !network.online
         if offline, let problem = offlineStartProblem(for: game, saveSync: saveSync) {
             showToast(problem, seconds: 8)
             return
         }
+        if !offline, saveSync == nil, askForRuntimeUpdate(game) { return }
         if !offline, saveSync == nil, case .conflict(let local, let cloud) = cloudSaveStatus(for: game) {
             var prompt = InstallPrompt(game: game)
             prompt.stage = .saveConflict(local: local, cloud: cloud)
@@ -1096,6 +1106,16 @@ final class AppModel: ObservableObject {
         case .stopMove:
             installPrompt = nil
             if prompt.focus == 0 { downloads.stopMove() }
+            return
+        case .runtimeUpdate(let download, _):
+            installPrompt = nil
+            switch prompt.focus {
+            case 0: updateRuntime(download)
+            case 1:
+                skippedRuntimeUpdates.insert(download.releaseKey)
+                playOrStop(prompt.game)
+            default: break
+            }
             return
         case .offlinePC:
             installPrompt = nil
