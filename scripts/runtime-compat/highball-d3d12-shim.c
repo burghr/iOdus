@@ -1,7 +1,8 @@
 /* The iOdus copy of Highball's d3d12.dll layer (tsshim) for D3DMetal.
  * Source: https://github.com/gauthierpiarrette/highball, spike/tsshim/d3d12.c
- * (Highball, GPL-3.0; the same license as iOdus). The code below is unchanged.
- * iOdus changes only the export name in highball-d3d12-shim.def: the layer is
+ * (Highball, GPL-3.0; the same license as iOdus), with additions in their own
+ * headers: exception_chain.h, dxil_shadingrate.h, and msaa_alignment.h.
+ * iOdus also changes the export name in highball-d3d12-shim.def: the layer is
  * "d3d12_iodus.dll" inside, so that Apple's d3d12.dll (renamed on disk to
  * d3d12_d3dmetal.dll, its content unchanged) keeps its own name. Apple's
  * license does not allow a change to Apple's files.
@@ -258,7 +259,9 @@ static void patch_slot(void **slot, void *hook, void **saved)
     if (old) VirtualProtect(slot, sizeof(void *), old, &old);
 }
 
-// Diagnostic only (HB_TSSHIM_DEBUG): log each resource the game creates, so a Metal assertion
+#include "msaa_alignment.h"   // iOdus: after LOG and patch_slot
+
+// Diagnostic only (HB_TSSHIM_DEBUG), except the retry of msaa_alignment.h: log each resource the game creates, so a Metal assertion
 // such as "MTLTextureDescriptor has invalid pixelFormat (0)" (The Last Caretaker, 2026-09-19)
 // can be tied to the DXGI format D3DMetal failed to map. Forwarded untouched otherwise.
 static HRESULT (STDMETHODCALLTYPE *real_CreateCommittedResource)(ID3D12Device *, const D3D12_HEAP_PROPERTIES *, D3D12_HEAP_FLAGS, const D3D12_RESOURCE_DESC *, D3D12_RESOURCE_STATES, const D3D12_CLEAR_VALUE *, REFIID, void **);
@@ -272,14 +275,16 @@ static void log_resource(const char *what, const D3D12_RESOURCE_DESC *d, HRESULT
 static HRESULT STDMETHODCALLTYPE hook_CreateCommittedResource(ID3D12Device *dev, const D3D12_HEAP_PROPERTIES *hp, D3D12_HEAP_FLAGS hf, const D3D12_RESOURCE_DESC *d, D3D12_RESOURCE_STATES st, const D3D12_CLEAR_VALUE *cv, REFIID riid, void **out)
 {
     if (dbg) { log_resource("CreateCommittedResource begin", d, 0); }
-    HRESULT hr = real_CreateCommittedResource(dev, hp, hf, d, st, cv, riid, out);
+    HRESULT hr;
+    MSAA_RETRY(D3D12_RESOURCE_DESC, d, real_CreateCommittedResource(dev, hp, hf, desc_, st, cv, riid, out));
     if (dbg) { log_resource("CreateCommittedResource done", d, hr); if (d && d->Dimension != D3D12_RESOURCE_DIMENSION_BUFFER) LOG("  -> res=%p", out ? *out : NULL); }
     return hr;
 }
 static HRESULT STDMETHODCALLTYPE hook_CreatePlacedResource(ID3D12Device *dev, ID3D12Heap *heap, UINT64 off, const D3D12_RESOURCE_DESC *d, D3D12_RESOURCE_STATES st, const D3D12_CLEAR_VALUE *cv, REFIID riid, void **out)
 {
     if (dbg) { log_resource("CreatePlacedResource begin", d, 0); }
-    HRESULT hr = real_CreatePlacedResource(dev, heap, off, d, st, cv, riid, out);
+    HRESULT hr;
+    MSAA_RETRY(D3D12_RESOURCE_DESC, d, real_CreatePlacedResource(dev, heap, off, desc_, st, cv, riid, out));
     if (dbg) { log_resource("CreatePlacedResource done", d, hr); if (d && d->Dimension != D3D12_RESOURCE_DIMENSION_BUFFER) LOG("  -> res=%p", out ? *out : NULL); }
     return hr;
 }
@@ -721,9 +726,10 @@ static void patch_device_vtbl(void *iface)
     patch_slot((void **)&vt->CheckFeatureSupport, (void *)hook_CheckFeatureSupport, (void **)&real_CheckFeatureSupport);
     patch_slot((void **)&vt->CreateGraphicsPipelineState, (void *)hook_CreateGraphicsPipelineState, (void **)&real_CreateGraphicsPipelineState);
     if (dbg) patch_slot((void **)&vt->CreateComputePipelineState, (void *)hook_CreateComputePipelineState, (void **)&real_CreateComputePipelineState);
+    patch_slot((void **)&vt->GetResourceAllocationInfo, (void *)hook_GetResourceAllocationInfo, (void **)&real_GetResourceAllocationInfo);
+    patch_slot((void **)&vt->CreateCommittedResource, (void *)hook_CreateCommittedResource, (void **)&real_CreateCommittedResource);
+    patch_slot((void **)&vt->CreatePlacedResource, (void *)hook_CreatePlacedResource, (void **)&real_CreatePlacedResource);
     if (dbg) {
-        patch_slot((void **)&vt->CreateCommittedResource, (void *)hook_CreateCommittedResource, (void **)&real_CreateCommittedResource);
-        patch_slot((void **)&vt->CreatePlacedResource, (void *)hook_CreatePlacedResource, (void **)&real_CreatePlacedResource);
         patch_slot((void **)&vt->CreateReservedResource, (void *)hook_CreateReservedResource, (void **)&real_CreateReservedResource);
         patch_slot((void **)&vt->CreateShaderResourceView, (void *)hook_CreateShaderResourceView, (void **)&real_CreateShaderResourceView);
         patch_slot((void **)&vt->CreateUnorderedAccessView, (void *)hook_CreateUnorderedAccessView, (void **)&real_CreateUnorderedAccessView);
@@ -787,6 +793,7 @@ static void patch_device(ID3D12Device *dev)
     static const D3D12_COMMAND_LIST_TYPE types[] = { D3D12_COMMAND_LIST_TYPE_DIRECT, D3D12_COMMAND_LIST_TYPE_COMPUTE, D3D12_COMMAND_LIST_TYPE_COPY };
     int t, i;
     patch_all((IUnknown *)dev, dev_ids, sizeof dev_ids / sizeof *dev_ids, patch_device_vtbl);
+    patch_msaa_device(dev);
     for (i = 0; i < (int)(sizeof dev_ids / sizeof *dev_ids); i++) {
         void *p = NULL;
         if (FAILED(dev->lpVtbl->QueryInterface(dev, dev_ids[i], &p)) || !p) continue;
