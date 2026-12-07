@@ -170,7 +170,7 @@ final class GameLauncher {
             }
             try startGame(id: id, title: title, folder: folder, exe: exe, cli: cli, bridge: bridge,
                           gameArguments: gameArguments, gameEnvironment: gameEnvironment,
-                          dlss: dlss, saveSync: saveSync, offline: offline)
+                          metalBackend: options.metalBackend, dlss: dlss, saveSync: saveSync, offline: offline)
         } catch {
             finish(id, error.localizedDescription)
         }
@@ -286,7 +286,7 @@ final class GameLauncher {
 
     private func startGame(id: String, title: String, folder: URL, exe: String,
                            cli: XodusCLI, bridge: XodusBridge, gameArguments: [String],
-                           gameEnvironment: [String: String], dlss: Bool, saveSync: SaveSync?,
+                           gameEnvironment: [String: String], metalBackend: MetalBackend?, dlss: Bool, saveSync: SaveSync?,
                            offline: Bool) throws {
         let fm = FileManager.default
         try fm.createDirectory(at: Self.logFolder, withIntermediateDirectories: true)
@@ -328,6 +328,11 @@ final class GameLauncher {
         }
         extra.merge(overlayMode.gameEnvironment) { _, new in new }
         var environment = runtime.environment(extra: extra)
+        // D3DMetal 4 uses its Metal 4 backend when D3DM_MTL4 is not set.
+        if runtime.hasMetalBackendChoice {
+            let metal4 = MetalBackend.usesMetal4(metalBackend, recipe: GameCompat.environment(for: id)["D3DM_MTL4"])
+            environment["D3DM_MTL4"] = metal4 ? nil : "0"
+        }
         // Optional, like the other steps: without it the game may still start.
         try? runtime.useOwnXGameRuntime(gameFolder: folder, exe: exe, in: &environment)
         // macOS removes DYLD_* variables when it starts /bin/sh (a protected

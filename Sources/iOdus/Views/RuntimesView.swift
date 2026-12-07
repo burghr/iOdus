@@ -31,23 +31,32 @@ struct RuntimesView: View {
             Text(model.runtimeFamily.detail)
                 .font(.system(size: 17 * s))
                 .foregroundStyle(Theme.textSecondary)
-                .padding(.bottom, 6 * s)
+                .padding(.bottom, 16 * s)
             let rows = model.runtimeRows(for: gameID)
             let inUse = model.runtimeRowInUse(for: gameID)
             VStack(alignment: .leading, spacing: 10 * s) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
-                    RuntimeRowView(row: row, defaultRuntime: model.defaultRuntime, selected: i == inUse,
+                    // "Use the default" stands apart from the runtimes, as the Game settings groups do.
+                    if i == 1, rows.first == .useDefault { Spacer().frame(height: 14 * s) }
+                    RuntimeRowView(row: row, defaultRuntime: model.defaultRuntime(for: gameID), selected: i == inUse,
                                    download: model.runtimeDownload, release: rowRelease(row), scale: s)
-                        .frame(height: 86 * s)
                         .focusFrame(model.runtimeIndex == i, scale: s)
                         .contentShape(Rectangle())
                         .onTapGesture { model.tapRuntime(i) }
                 }
-                if rows.isEmpty {
-                    Text("No runtime of this kind is available on this Mac.")
-                        .font(.system(size: 18 * s))
-                        .foregroundStyle(Theme.textSecondary)
-                        .padding(.vertical, 20 * s)
+                if !rows.contains(where: { $0.family != nil }) {
+                    if !rows.isEmpty { Spacer().frame(height: 14 * s) }
+                    HStack(spacing: 24 * s) {
+                        Image(systemName: "info.circle")
+                            .font(.system(size: 26 * s))
+                            .frame(width: 56 * s)
+                        Text(emptyText)
+                            .font(.system(size: 18 * s))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .foregroundStyle(Theme.textSecondary)
+                    .padding(.horizontal, 22 * s)
+                    .padding(.vertical, 12 * s)
                 }
             }
             Spacer(minLength: 0)
@@ -60,6 +69,19 @@ struct RuntimesView: View {
         .background(
             LinearGradient(colors: [Color(white: 0.10), Theme.background], startPoint: .top, endPoint: .bottom)
         )
+    }
+
+    /// Why the shown technology has no runtime.
+    private var emptyText: String {
+        guard model.runtimeFamily == .fex else { return "No runtime of this kind is available on this Mac." }
+        let macOS = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+        if let minimum = RuntimeDownload.highballArm64.minimumMacOS, macOS < minimum {
+            return "The FEX runtimes need macOS \(minimum) or later. This Mac has macOS \(macOS)."
+        }
+        if GameRuntime.signedLoader == nil {
+            return "This copy of iOdus has no signed Wine loader, so it cannot run the FEX runtimes."
+        }
+        return "No FEX runtime is installed. Download one in Settings > Runtimes."
     }
 
     /// The installed release of a download row (an update), or nil.
@@ -79,19 +101,20 @@ struct RuntimeRowView: View {
 
     var body: some View {
         let s = scale
-        HStack(spacing: 20 * s) {
+        HStack(spacing: 24 * s) {
             Image(systemName: symbol)
-                .font(.system(size: 26 * s))
-                .foregroundStyle(Theme.textSecondary)
-                .frame(width: 56 * s, height: 56 * s)
-                .background(Color.white.opacity(0.06), in: Circle())
+                .font(.system(size: 30 * s))
+                .frame(width: 56 * s)
+                .foregroundStyle(selected ? Theme.accentBright : Theme.textSecondary)
             VStack(alignment: .leading, spacing: 6 * s) {
                 Text(title)
-                    .font(.system(size: 22 * s, weight: .semibold))
+                    .font(.system(size: 24 * s, weight: .semibold))
+                    .lineLimit(1)
                 Text(detail)
-                    .font(.system(size: 17 * s))
+                    .font(.system(size: 18 * s))
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
+                    .truncationMode(.middle)
             }
             Spacer()
             if selected {
@@ -105,6 +128,7 @@ struct RuntimeRowView: View {
             }
         }
         .padding(.horizontal, 22 * s)
+        .padding(.vertical, 14 * s)
         .background(Theme.tile.opacity(0.9))
     }
 
@@ -115,7 +139,7 @@ struct RuntimeRowView: View {
 
     private var symbol: String {
         switch row {
-        case .useDefault: return "arrow.uturn.backward.circle"
+        case .useDefault: return "arrow.uturn.backward"
         case .installed: return "cpu"
         case .available: return "arrow.down.circle"
         }
@@ -135,14 +159,14 @@ struct RuntimeRowView: View {
             return "Now: \(defaultRuntime.displayName)"
         case .installed(let runtime):
             if let problem = runtime.problem { return problem }
-            return runtime.isPrepared ? "Prefix ready" : "The prefix is prepared at the first game start"
+            return (runtime.isPrepared ? "Prefix ready" : "The prefix is prepared at the first game start")
         case .available(let d):
             if let state = download, state.id == d.id {
                 if state.installing { return "Checking and installing…" }
                 let percent = state.total > 0 ? Int(Double(state.done) / Double(state.total) * 100) : 0
                 return "Downloading \(Bytes.text(state.done)) of \(Bytes.text(state.total)) · \(percent)%"
             }
-            let what = release.map { "Release \(d.release) (installed: \($0))" } ?? "Not installed"
+            let what = "Wine \(d.wineVersion) · " + (release.map { "Release \(d.release) (installed: \($0))" } ?? "Not installed")
             if let fex = d.fex {
                 return "\(what) · \(Bytes.text(fex.archives.reduce(0) { $0 + $1.size })) download · native Apple silicon, beta"
             }

@@ -1662,6 +1662,14 @@ final class AppModel: ObservableObject {
             options.display = Displays.next(after: options.display, in: Displays.wineOrder())
             gameOptions.set(game.id, options)
             if running { showToast("The display changes when you start the game again.", seconds: 5) }
+        case .metalBackend:
+            guard runtime(for: game).hasMetalBackendChoice else {
+                showToast("Only D3DMetal 4 runtimes can choose a Metal backend.", seconds: 5)
+                return
+            }
+            options.metalBackend = MetalBackend.nextChoice(after: options.metalBackend)
+            gameOptions.set(game.id, options)
+            if running { showToast("The Metal backend changes when you start the game again.", seconds: 5) }
         case .dlss:
             guard runtime(for: game).supportsDLSS else {
                 showToast("This runtime has no MetalFX bridge for DLSS.", seconds: 5)
