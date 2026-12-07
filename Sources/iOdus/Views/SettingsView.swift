@@ -13,8 +13,8 @@ struct SettingsView: View {
         Text("Settings")
             .font(.system(size: 40 * s, weight: .semibold))
         HStack(alignment: .top, spacing: 48 * s) {
-            categories(s)
-                .frame(width: 280 * s)
+            SettingsTabList(tabs: SettingsCategory.allCases, selected: SettingsCategory.allCases[model.settingsCategory],
+                            focused: model.settingsFocus == .categories, scale: s) { model.tapSettingsCategory($0.rawValue) }
             VStack(alignment: .leading, spacing: 10 * s) {
                 ForEach(Array(model.settingsRows.enumerated()), id: \.element) { index, row in
                     rowView(row, s)
@@ -35,30 +35,6 @@ struct SettingsView: View {
         .background(
             LinearGradient(colors: [Color(white: 0.10), Theme.background], startPoint: .top, endPoint: .bottom)
         )
-    }
-
-    private func categories(_ s: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 8 * s) {
-            ForEach(SettingsCategory.allCases, id: \.self) { category in
-                let selected = model.settingsCategory == category.rawValue
-                HStack(spacing: 14 * s) {
-                    Image(systemName: category.symbol)
-                        .frame(width: 28 * s)
-                    Text(category.title)
-                    Spacer()
-                }
-                .font(.system(size: 20 * s, weight: selected ? .semibold : .regular))
-                .foregroundStyle(selected ? Theme.textPrimary : Theme.textSecondary)
-                .padding(.vertical, 10 * s)
-                .padding(.horizontal, 14 * s)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(selected ? Theme.tile : .clear,
-                            in: RoundedRectangle(cornerRadius: Theme.cornerRadius * s))
-                .focusFrame(selected && model.settingsFocus == .categories, scale: s, radius: Theme.cornerRadius)
-                .contentShape(Rectangle())
-                .onTapGesture { model.tapSettingsCategory(category.rawValue) }
-            }
-        }
     }
 
     private func rowView(_ row: SettingsRow, _ s: CGFloat) -> some View {
@@ -198,6 +174,41 @@ struct SettingsView: View {
             return ("info.circle", "About iOdus",
                     ["Version \(version ?? "development build") · Uses Xodus and the Game Porting Toolkit Wine"], nil)
         }
+    }
+}
+
+/// The list of categories on the left of the Settings and Game settings pages.
+struct SettingsTabList<Tab: SettingsTab>: View {
+    let tabs: [Tab]
+    let selected: Tab
+    let focused: Bool
+    let scale: CGFloat
+    let choose: (Tab) -> Void
+
+    var body: some View {
+        let s = scale
+        VStack(alignment: .leading, spacing: 8 * s) {
+            ForEach(tabs, id: \.self) { tab in
+                let selected = tab == selected
+                HStack(spacing: 14 * s) {
+                    Image(systemName: tab.symbol)
+                        .frame(width: 28 * s)
+                    Text(tab.title)
+                    Spacer()
+                }
+                .font(.system(size: 20 * s, weight: selected ? .semibold : .regular))
+                .foregroundStyle(selected ? Theme.textPrimary : Theme.textSecondary)
+                .padding(.vertical, 10 * s)
+                .padding(.horizontal, 14 * s)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(selected ? Theme.tile : .clear,
+                            in: RoundedRectangle(cornerRadius: Theme.cornerRadius * s))
+                .focusFrame(selected && focused, scale: s, radius: Theme.cornerRadius)
+                .contentShape(Rectangle())
+                .onTapGesture { choose(tab) }
+            }
+        }
+        .frame(width: 280 * s)
     }
 }
 

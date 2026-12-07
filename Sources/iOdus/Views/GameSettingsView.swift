@@ -1,49 +1,49 @@
 import AppKit
 import SwiftUI
 
-/// The settings of one game: its runtime, its display, Wine's Retina mode, and
-/// its performance overlay. The changes apply at the next start of the game.
+/// The settings of one game, with the layout of the Settings page: the categories on
+/// the left, the rows of the selected category on the right. The changes apply at the
+/// next start of the game.
 struct GameSettingsView: View {
     @EnvironmentObject private var model: AppModel
     let game: Game
     let scale: CGFloat
 
     var body: some View {
-        GeometryReader { geo in page(scale, height: geo.size.height) }
-    }
-
-    private func page(_ s: CGFloat, height: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 10 * s) {
+        let s = scale
+        VStack(alignment: .leading, spacing: 24 * s) {
             HStack(alignment: .firstTextBaseline, spacing: 20 * s) {
                 Text("Game settings")
                     .font(.system(size: 40 * s, weight: .semibold))
                 Text(game.title)
                     .font(.system(size: 20 * s))
                     .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
             }
-            Text("These settings are for this game only. Changes apply at the next start of the game.")
-                .font(.system(size: 18 * s))
-                .foregroundStyle(Theme.textSecondary)
-                .padding(.bottom, 10 * s)
-            // A row has one or two detail lines, so the snapshot shift is an estimate.
-            FocusScroll(focus: model.gameSettingsIndex, height: max(100 * s, height - 350 * s),
-                        snapshotShift: CGFloat(max(0, model.gameSettingsIndex - 7)) * 85 * s, scale: s) {
+            HStack(alignment: .top, spacing: 48 * s) {
+                SettingsTabList(tabs: GameSettingsCategory.allCases, selected: model.gameSettingsCategory,
+                                focused: model.gameSettingsFocus == .categories, scale: s) { model.tapGameSettingsCategory($0) }
                 VStack(alignment: .leading, spacing: 10 * s) {
-                    ForEach(Array(model.gameSettingsRows(game).enumerated()), id: \.element) { index, row in
-                        if row == .showInFinder { Spacer().frame(height: 14 * s) }
+                    ForEach(Array(model.gameSettingsRows(game, in: model.gameSettingsCategory).enumerated()), id: \.element) { index, row in
                         rowView(row, s)
-                            .focusFrame(model.gameSettingsIndex == index, scale: s)
+                            .focusFrame(model.focusedGameSettingsRow == row, scale: s)
+                            .opacity(model.gameSettingsFocus == .rows ? 1 : 0.75)
                             .contentShape(Rectangle())
                             .onTapGesture { model.tapGameSettings(index) }
-                            .scrollAnchor(index)
+                    }
+                    if model.gameSettingsCategory != .files {
+                        Text("These settings are for this game only. Changes apply at the next start of the game.")
+                            .font(.system(size: 18 * s))
+                            .foregroundStyle(Theme.textSecondary)
+                            .padding(.top, 10 * s)
                     }
                 }
+                .frame(maxWidth: 1000 * s, alignment: .leading)
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
         }
         .foregroundStyle(Theme.textPrimary)
-        .frame(maxWidth: 1100 * s, alignment: .leading)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(.horizontal, Theme.sidePadding * s)
         .padding(.top, 150 * s)
         .background(

@@ -250,7 +250,9 @@ final class AppModel: ObservableObject {
     @Published var settingsCategory = 0
     @Published var settingsFocus: SettingsFocus = .categories
     @Published var settingsIndex = 0          // The row in the current category
-    @Published var gameSettingsIndex = 0
+    @Published var gameSettingsCategory: GameSettingsCategory = .runtime
+    @Published var gameSettingsFocus: SettingsFocus = .categories
+    @Published var gameSettingsIndex = 0      // The row in the current category
     /// The focused section of the Compatibility page; the last row opens the recipe file.
     @Published var compatibilityIndex = 0
     let updateChecker = UpdateChecker()
@@ -1335,9 +1337,13 @@ final class AppModel: ObservableObject {
             chooseRuntime()
         case .gameSettings(let id):
             guard let game = game(id) else { return }
-            let rows = gameSettingsRows(game)
-            guard rows.indices.contains(gameSettingsIndex) else { return }
-            chooseGameSetting(rows[gameSettingsIndex], game: game)
+            guard let row = focusedGameSettingsRow else {
+                // A on a category: go into its rows.
+                gameSettingsFocus = .rows
+                gameSettingsIndex = 0
+                return
+            }
+            chooseGameSetting(row, game: game)
         case .compatibility(let id):
             guard let game = game(id), compatibilityIndex == compatibilityReport(for: game).sections.count,
                   let url = recipeSourceURL else { return }
@@ -1383,6 +1389,10 @@ final class AppModel: ObservableObject {
         // Settings: B in the rows goes back to the category list first.
         if screen == .settings, settingsFocus == .rows {
             settingsFocus = .categories
+            return
+        }
+        if case .gameSettings = screen, gameSettingsFocus == .rows {
+            gameSettingsFocus = .categories
             return
         }
         // B on a "See all" page goes back to the Store rows.
@@ -1569,6 +1579,8 @@ final class AppModel: ObservableObject {
         case .stream:
             startStream(game)
         case .gameSettings:
+            gameSettingsCategory = .runtime
+            gameSettingsFocus = .categories
             gameSettingsIndex = 0
             stack.append(.gameSettings(game.id))
         case .compatibility:
@@ -1726,23 +1738,46 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The rows of one category that this game shows.
+    func gameSettingsRows(_ game: Game, in category: GameSettingsCategory) -> [GameSettingsRow] {
+        let shown = gameSettingsRows(game)
+        return category.rows.filter(shown.contains)
+    }
+
     /// The focused row of the Game settings page.
     var focusedGameSettingsRow: GameSettingsRow? {
-        guard case .gameSettings(let id) = screen, let game = game(id) else { return nil }
-        let rows = gameSettingsRows(game)
+        guard case .gameSettings(let id) = screen, gameSettingsFocus == .rows, let game = game(id) else { return nil }
+        let rows = gameSettingsRows(game, in: gameSettingsCategory)
         return rows.indices.contains(gameSettingsIndex) ? rows[gameSettingsIndex] : nil
     }
 
     private func moveGameSettings(_ d: Direction) {
         guard case .gameSettings(let id) = screen, let game = game(id) else { return }
-        switch d {
-        case .up: gameSettingsIndex = max(0, gameSettingsIndex - 1)
-        case .down: gameSettingsIndex = min(gameSettingsRows(game).count - 1, gameSettingsIndex + 1)
+        switch (gameSettingsFocus, d) {
+        case (.categories, .up), (.categories, .down):
+            let next = gameSettingsCategory.rawValue + (d == .up ? -1 : 1)
+            gameSettingsCategory = GameSettingsCategory(rawValue: next) ?? gameSettingsCategory
+            gameSettingsIndex = 0
+        case (.categories, .right):
+            gameSettingsFocus = .rows
+            gameSettingsIndex = 0
+        case (.rows, .up): gameSettingsIndex = max(0, gameSettingsIndex - 1)
+        case (.rows, .down):
+            gameSettingsIndex = min(gameSettingsRows(game, in: gameSettingsCategory).count - 1, gameSettingsIndex + 1)
+        case (.rows, .left): gameSettingsFocus = .categories
         default: break
         }
     }
 
+    /// A click on a category: show its rows; the focus stays on the list.
+    func tapGameSettingsCategory(_ category: GameSettingsCategory) {
+        gameSettingsCategory = category
+        gameSettingsIndex = 0
+        gameSettingsFocus = .categories
+    }
+
     func tapGameSettings(_ index: Int) {
+        gameSettingsFocus = .rows
         gameSettingsIndex = index
         confirm()
     }
@@ -1982,7 +2017,7 @@ enum AppUpdateState: Equatable {
 
 /// The categories of the Settings page. Each one has few rows, so that a
 /// category always fits in the window.
-enum SettingsCategory: Int, CaseIterable {
+enum SettingsCategory: Int, CaseIterable, SettingsTab {
     case account, games, display, runtimes, updates, about
 
     var title: String {
@@ -2019,7 +2054,13 @@ enum SettingsCategory: Int, CaseIterable {
     }
 }
 
-/// Where the focus is on the Settings page.
+/// A category in the list on the left of the Settings and Game settings pages.
+protocol SettingsTab: Hashable {
+    var title: String { get }
+    var symbol: String { get }
+}
+
+/// Where the focus is on the Settings and Game settings pages.
 enum SettingsFocus: Equatable {
     case categories, rows
 }

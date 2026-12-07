@@ -87,6 +87,39 @@ enum GameSettingsRow: Int, CaseIterable {
     case runtime, metalBackend, dlss, display, resetDisplay, retina, performance, antiCheat, showInFinder, move, uninstall
 }
 
+/// The categories of the Game settings page, as on the Settings page. Each one has a
+/// row that every game shows, so no category is empty.
+enum GameSettingsCategory: Int, CaseIterable, SettingsTab {
+    case runtime, graphics, display, files
+
+    var title: String {
+        switch self {
+        case .runtime: "Runtime"
+        case .graphics: "Graphics"
+        case .display: "Display"
+        case .files: "Files"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .runtime: "cpu"
+        case .graphics: "cube.transparent"
+        case .display: "display"
+        case .files: "folder"
+        }
+    }
+
+    var rows: [GameSettingsRow] {
+        switch self {
+        case .runtime: [.runtime, .antiCheat]
+        case .graphics: [.metalBackend, .dlss, .performance]
+        case .display: [.display, .retina, .resetDisplay]
+        case .files: [.showInFinder, .move, .uninstall]
+        }
+    }
+}
+
 extension PerformanceOverlayMode {
     /// The per-game cycle: the default from Settings (nil), then each mode.
     static func nextGameChoice(after choice: PerformanceOverlayMode?) -> PerformanceOverlayMode? {

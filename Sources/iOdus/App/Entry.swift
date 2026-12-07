@@ -233,7 +233,9 @@ enum Snapshot {
                                     prefix: URL(fileURLWithPath: "/nonexistent/prefix"), usesBundle: false)]
             model.stack = [.home, .detail(game.id), .gameSettings(game.id)]
             if screen == "movegame" {
-                model.gameSettingsIndex = model.gameSettingsRows(game).firstIndex(of: .move) ?? 0
+                model.gameSettingsCategory = .files
+                model.gameSettingsFocus = .rows
+                model.gameSettingsIndex = model.gameSettingsRows(game, in: .files).firstIndex(of: .move) ?? 0
                 var prompt = InstallPrompt(game: game)
                 prompt.stage = .move(bytes: 48_200_000_000)
                 prompt.folder = URL(fileURLWithPath: "/Volumes/Games SSD/iOdus")
@@ -242,7 +244,8 @@ enum Snapshot {
                 model.installPrompt = prompt
                 break
             }
-            model.gameSettingsIndex = GameSettingsRow.metalBackend.rawValue
+            model.gameSettingsCategory = .graphics
+            model.gameSettingsFocus = .rows
         case "runtimes", "runtimesgame":
             let sample = RuntimeManifest(id: "crossover-26.3", name: "CrossOver 26.3 Wine", wineVersion: "11.0",
                                          wine: "bin/wine", wineserver: "bin/wineserver", libraries: "lib",

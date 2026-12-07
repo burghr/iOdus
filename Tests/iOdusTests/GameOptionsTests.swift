@@ -129,6 +129,18 @@ final class GameSettingsModelTests: XCTestCase {
         XCTAssertEqual(model.runtime(for: forza).id, d3dm4.id)
     }
 
+    func testEachGameSettingIsInOneCategory() throws {
+        let rows = GameSettingsCategory.allCases.flatMap(\.rows)
+        XCTAssertEqual(rows.count, GameSettingsRow.allCases.count)
+        XCTAssertEqual(Set(rows), Set(GameSettingsRow.allCases))
+        let model = model()
+        for game in model.games {
+            for category in GameSettingsCategory.allCases {
+                XCTAssertFalse(model.gameSettingsRows(game, in: category).isEmpty, "\(category) is empty for \(game.title)")
+            }
+        }
+    }
+
     func testGameSettingsPageChangesOnlyThatGame() throws {
         let model = model()
         let game = try XCTUnwrap(model.games.first { $0.installState == .installed })
@@ -142,33 +154,56 @@ final class GameSettingsModelTests: XCTestCase {
         XCTAssertFalse(model.gameSettingsRows(game).contains(.metalBackend))
         XCTAssertFalse(model.gameSettingsRows(game).contains(.dlss))
 
-        // Display: the demo game is not a Unity game, so A changes nothing.
-        model.move(.down)
+        // The page opens on the first category. A goes into its rows, B goes back to the list.
+        XCTAssertEqual(model.gameSettingsCategory, .runtime)
+        XCTAssertNil(model.focusedGameSettingsRow)
         model.confirm()
-        XCTAssertNil(model.gameOptions.options(game.id).display)
-
-        // Reset display settings: also only for Unity games; nothing changes.
-        model.move(.down)
-        model.confirm()
-        XCTAssertEqual(model.gameOptions.options(game.id), model.gameOptions.options(other.id))
-
-        model.move(.down)
-        model.confirm()
-        XCTAssertTrue(model.gameOptions.options(game.id).retina)
-        XCTAssertFalse(model.gameOptions.options(other.id).retina)
-
-        let global = model.overlayMode(for: other.id)
-        model.move(.down)
-        model.confirm()
-        XCTAssertEqual(model.gameOptions.options(game.id).overlay, .off)
-        XCTAssertEqual(model.overlayMode(for: game.id), .off)
-        XCTAssertEqual(model.overlayMode(for: other.id), global, "Other games keep the default")
-
-        for _ in 0..<4 { model.move(.up) }
+        XCTAssertEqual(model.focusedGameSettingsRow, .runtime)
         model.confirm()
         XCTAssertEqual(model.screen, .runtimes(game.id), "The Runtime row opens the runtimes of the game")
         model.back()
         XCTAssertEqual(model.screen, .gameSettings(game.id))
+        XCTAssertEqual(model.focusedGameSettingsRow, .runtime, "The focus stays on the row")
+        model.back()
+        XCTAssertEqual(model.screen, .gameSettings(game.id))
+        XCTAssertEqual(model.gameSettingsFocus, .categories)
+
+        // Graphics: without D3DMetal 4 and MetalFX, only the overlay.
+        let global = model.overlayMode(for: other.id)
+        model.move(.down)
+        XCTAssertEqual(model.gameSettingsRows(game, in: .graphics), [.performance])
+        model.move(.right)
+        model.confirm()
+        XCTAssertEqual(model.gameOptions.options(game.id).overlay, .off)
+        XCTAssertEqual(model.overlayMode(for: game.id), .off)
+        XCTAssertEqual(model.overlayMode(for: other.id), global, "Other games keep the default")
+        model.move(.left)
+
+        // Display: the demo game is not a Unity game, so A changes nothing.
+        model.move(.down)
+        XCTAssertEqual(model.gameSettingsCategory, .display)
+        model.move(.right)
+        model.confirm()
+        XCTAssertNil(model.gameOptions.options(game.id).display)
+        model.move(.down)
+        model.confirm()
+        XCTAssertTrue(model.gameOptions.options(game.id).retina)
+        XCTAssertFalse(model.gameOptions.options(other.id).retina)
+        // Reset display settings: also only for Unity games; nothing changes.
+        let before = model.gameOptions.options(game.id)
+        model.move(.down)
+        XCTAssertEqual(model.focusedGameSettingsRow, .resetDisplay)
+        model.confirm()
+        XCTAssertEqual(model.gameOptions.options(game.id), before)
+
+        // The list stops at the last category, and a click shows a category.
+        model.move(.left)
+        for _ in 0..<5 { model.move(.down) }
+        XCTAssertEqual(model.gameSettingsCategory, .files)
+        model.tapGameSettingsCategory(.display)
+        XCTAssertNil(model.focusedGameSettingsRow)
+        model.back()
+        XCTAssertEqual(model.screen, .detail(game.id), "B on the list closes the page")
         XCTAssertFalse(model.detailActions(for: game).contains(.uninstall), "Uninstall is in Game settings")
     }
 }

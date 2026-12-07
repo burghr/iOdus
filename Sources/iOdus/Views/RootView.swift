@@ -394,7 +394,7 @@ struct RootContent: View {
             return id == nil ? [.init(.a, "Set as default"), .init(.b, "Back"), .init(.x, "Prepare again")]
                 : [.init(.a, "Use"), .init(.b, "Back")]
         case .gameSettings:
-            let row = model.focusedGameSettingsRow
+            guard let row = model.focusedGameSettingsRow else { return [.init(.a, "Select"), .init(.b, "Back")] }
             let action = switch row {
             case .runtime, .showInFinder: "Open"
             case .move: model.downloads.move == nil ? "Move" : "Select"
