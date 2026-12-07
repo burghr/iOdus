@@ -16,6 +16,8 @@ struct CatalogProduct {
     /// The launcher of the publisher when the Store has no package for the game
     /// (for example "the EA app"). Xodus cannot install these games.
     var launcher: String? = nil
+    /// The games that this add-on (DLC) is for: the "addOnParent" products. Empty for a game.
+    var addOnParents: Set<String> = []
 }
 
 /// The text, pictures, and facts of a Store page.
@@ -135,7 +137,20 @@ struct Catalog {
             titleId: titleId(product),
             bundledIds: bundledIds(product),
             consoleOnly: consoleOnly(product),
-            launcher: launcher(product))
+            launcher: launcher(product),
+            addOnParents: addOnParents(product))
+    }
+
+    /// The parent games of an add-on, from the related products of each market.
+    static func addOnParents(_ product: [String: Any]) -> Set<String> {
+        var ids = Set<String>()
+        for market in product["MarketProperties"] as? [[String: Any]] ?? [] {
+            for related in market["RelatedProducts"] as? [[String: Any]] ?? []
+            where (related["RelationshipType"] as? String)?.caseInsensitiveCompare("addOnParent") == .orderedSame {
+                if let id = (related["RelatedProductId"] as? String)?.uppercased() { ids.insert(id) }
+            }
+        }
+        return ids
     }
 
     /// The launcher that installs a game with no Store package. Nil for a game with a

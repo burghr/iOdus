@@ -318,6 +318,9 @@ final class GameLauncher {
                         "D3DM_DEVICE_SUBSYS"] { extra[key] = nil }
         }
         extra.merge(Self.offlineEnvironment(accountKey: accountKey, offline: offline)) { _, new in new }
+        // The add-on packages (DLC) of the game. The game runs from a temporary
+        // launch view, so the runtime gets the DLC folder by name.
+        if let roots = AddOnRules.contentRoots(gamePath: folder.path) { extra["XODUS_CONTENT_ROOTS"] = roots }
         if useLauncher {
             extra["IODUS_REAL_WINE"] = runtime.wine64.path
             // The PlayFab save proxy, for the games that need it (GameCompat).

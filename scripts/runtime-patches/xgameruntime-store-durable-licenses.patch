@@ -1,0 +1,121 @@
+diff --git a/dlls/xgameruntime/xstore.c b/dlls/xgameruntime/xstore.c
+index df0e209..51903db 100644
+--- a/dlls/xgameruntime/xstore.c
++++ b/dlls/xgameruntime/xstore.c
+@@ -750,14 +750,14 @@ static BOOLEAN WINAPI x_store_XStoreIsAvailabilityPurchasable( IXStoreImpl6 *ifa
+ 
+ static HRESULT WINAPI x_store_XStoreAcquireLicenseForDurablesAsync( IXStoreImpl6 *iface, const XStoreContextHandle storeContextHandle, const char *storeId, XAsyncBlock *async )
+ {
+-    FIXME( "iface %p, storeContextHandle %p, storeId %s, async %p stub!\n", iface, storeContextHandle, debugstr_a( storeId ), async );
+-    return E_NOTIMPL;
++    TRACE( "iface %p, storeContextHandle %p, storeId %s, async %p.\n", iface, storeContextHandle, debugstr_a( storeId ), async );
++    return durable_license_begin( storeContextHandle, storeId, async );
+ }
+ 
+ static HRESULT WINAPI x_store_XStoreAcquireLicenseForDurablesResult( IXStoreImpl6 *iface, XAsyncBlock *async, XStoreLicenseHandle *storeLicenseHandle )
+ {
+-    FIXME( "iface %p, async %p, storeLicenseHandle %p stub!\n", iface, async, storeLicenseHandle );
+-    return E_NOTIMPL;
++    TRACE( "iface %p, async %p, storeLicenseHandle %p.\n", iface, async, storeLicenseHandle );
++    return durable_license_result( async, storeLicenseHandle );
+ }
+ 
+ static HRESULT WINAPI x_store_XStoreShowAssociatedProductsUIAsync( IXStoreImpl6 *iface, const XStoreContextHandle storeContextHandle, const char *storeId, XStoreProductKind productKinds, XAsyncBlock *async )
+diff --git a/dlls/xgameruntime/xstore_package_license.h b/dlls/xgameruntime/xstore_package_license.h
+index 4f87607..3ea9c98 100644
+--- a/dlls/xgameruntime/xstore_package_license.h
++++ b/dlls/xgameruntime/xstore_package_license.h
+@@ -256,11 +256,13 @@ struct package_license_async
+ {
+     LONG refs, canceled, started;
+     char store[13], request[1024];
++    BOOL durable; /* XStoreAcquireLicenseForDurablesAsync: no package needed. */
+     struct package_license *license;
+     IXThreadingImpl *threading;
+     XAsyncBlock *async;
+ };
+ static const char package_license_identity;
++static const char durable_license_identity;
+ 
+ static void package_license_async_release( struct package_license_async *context )
+ {
+@@ -270,8 +272,10 @@ static void package_license_async_release( struct package_license_async *context
+     free(context);
+ }
+ 
++/* need_download: a package license needs a product with a package. A durable
++ * license does not: an add-on can be only a license, with no package. */
+ static HRESULT package_license_from_snapshot( struct entitled_snapshot *snapshot, const char *store,
+-    IXThreadingImpl *threading, struct package_license **out )
++    BOOL need_download, IXThreadingImpl *threading, struct package_license **out )
+ {
+     UINT i, j;
+     UINT64 until;
+@@ -281,7 +285,7 @@ static HRESULT package_license_from_snapshot( struct entitled_snapshot *snapshot
+     {
+         XStoreProduct *product = &snapshot->products[i];
+         if (strcmp(product->storeId, store) || product->productKind != XStoreProductKind_Durable ||
+-            !product->isInUserCollection || !product->hasDigitalDownload) continue;
++            !product->isInUserCollection || (need_download && !product->hasDigitalDownload)) continue;
+         for (j = 0; j < product->skusCount; j++)
+         {
+             XStoreSku *sku = &product->skus[j];
+@@ -300,10 +304,11 @@ static DWORD WINAPI package_license_acquire_worker( void *arg )
+     HRESULT hr = E_ABORT;
+     if (!InterlockedCompareExchange(&context->canceled, 0, 0))
+         hr = entitled_fetch(context->request, &context->canceled, &snapshot);
+-    if (SUCCEEDED(hr)) hr = package_license_from_snapshot(snapshot, context->store, context->threading, &context->license);
++    if (SUCCEEDED(hr)) hr = package_license_from_snapshot(snapshot, context->store, !context->durable,
++        context->threading, &context->license);
+     if (snapshot) entitled_snapshot_release(snapshot);
+     if (InterlockedCompareExchange(&context->canceled, 0, 0)) hr = E_ABORT;
+-    xodus_store_license_note("store-package-license-result", hr);
++    xodus_store_license_note(context->durable ? "store-durable-license-result" : "store-package-license-result", hr);
+     IXThreadingImpl_XAsyncComplete(context->threading, context->async, hr, SUCCEEDED(hr) ? sizeof(void *) : 0);
+     package_license_async_release(context);
+     return 0;
+@@ -375,3 +380,44 @@ static HRESULT package_license_result( XAsyncBlock *async, XStoreLicenseHandle *
+     IXThreadingImpl_Release(threading);
+     return hr;
+ }
++
++/* XStoreAcquireLicenseForDurablesAsync: the license of a durable add-on of
++ * this game, by its Store ID. Like a package license, it comes from a signed
++ * receipt of the account's entitlements. It is valid only when the account
++ * owns the add-on. The handle works with XStoreIsLicenseValid and
++ * XStoreCloseLicenseHandle. */
++static HRESULT durable_license_begin( XStoreContextHandle store, const char *product, XAsyncBlock *async )
++{
++    struct package_license_async *context;
++    UINT64 xuid;
++    HRESULT hr;
++    if (!async || !product) return E_INVALIDARG;
++    if (FAILED(hr = entitled_store_user(store, &xuid))) return hr;
++    if (!entitled_id(storeId)) return E_GAME_MISSING_GAME_CONFIG;
++    if (!entitled_id(product)) return E_INVALIDARG;
++    if (!(context = calloc(1, sizeof(*context)))) return E_OUTOFMEMORY;
++    context->refs = 1;
++    context->durable = TRUE;
++    lstrcpynA(context->store, product, sizeof(context->store));
++    snprintf(context->request, sizeof(context->request),
++        "<Request><ParentProductId>%s</ParentProductId><ProductId>%s</ProductId>"
++        "<ProductKinds>2</ProductKinds><Market>US</Market><Language>en-US</Language></Request>", storeId, context->store);
++    if (FAILED(hr = QueryApiImpl(&CLSID_XThreadingImpl, &IID_IXThreadingImpl, (void **)&context->threading)))
++    { free(context); return hr; }
++    hr = IXThreadingImpl_XAsyncBegin(context->threading, async, context, &durable_license_identity,
++        "XStoreAcquireLicenseForDurablesAsync", package_license_provider);
++    if (FAILED(hr)) package_license_async_release(context);
++    return hr;
++}
++
++static HRESULT durable_license_result( XAsyncBlock *async, XStoreLicenseHandle *out )
++{
++    IXThreadingImpl *threading;
++    HRESULT hr;
++    if (!out || !async) return E_INVALIDARG;
++    *out = NULL;
++    if (FAILED(hr = QueryApiImpl(&CLSID_XThreadingImpl, &IID_IXThreadingImpl, (void **)&threading))) return hr;
++    hr = IXThreadingImpl_XAsyncGetResult(threading, async, &durable_license_identity, sizeof(void *), out, NULL);
++    IXThreadingImpl_Release(threading);
++    return hr;
++}
