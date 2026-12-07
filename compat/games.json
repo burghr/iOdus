@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": 3,
+  "version": 4,
   "games": [
     {
       "title": "DIRT 5",
@@ -39,7 +39,7 @@
       "why": "With the GPTK 3 runtime the game calls a null pointer at start; it runs with D3DMetal 4. Easy Anti-Cheat cannot load on macOS; with the player's opt-in (Play without Easy Anti-Cheat), iOdus starts the game with EOS's null anti-cheat client and the game offers its offline mode (tested 2026-12-05). Its speech DLLs are mixed-mode .NET, so it needs Wine Mono (mscoree assertion without it).",
       "runtime": "crossover-26.3-d3dm4",
       "wineMono": true,
-      "note": "Campaign only. Easy Anti-Cheat does not run on a Mac: turn on Play without Easy Anti-Cheat in the game settings (at your own risk), then choose Offline mode when the game cannot log in."
+      "note": "Campaign only. Easy Anti-Cheat does not run on a Mac: turn on Play without Easy Anti-Cheat in the game settings (at your own risk), then choose Offline mode when the game cannot log in. For a good frame rate, use the Medium preset (45 to 50 FPS at 3840 × 2160 on an M5 Pro, without DLSS)."
     }
   ]
 }
