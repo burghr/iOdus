@@ -1,0 +1,34 @@
+--- a/dlls/xgameruntime/xnetworking.c
++++ b/dlls/xgameruntime/xnetworking.c
+@@ -71,15 +71,17 @@
+     return ref;
+ }
+ 
++/* The documented default of the GDK. The game handles a port that is in use. */
++#define PREFERRED_UDP_MULTIPLAYER_PORT 3074
++
+ static HRESULT WINAPI x_networking_XNetworkingQueryPreferredLocalUdpMultiplayerPort( IXNetworkingImpl2 *iface, UINT16 *preferredLocalUdpMultiplayerPort )
+ {
+-    FIXME( "iface %p, preferredLocalUdpMultiplayerPort %p stub!\n", iface, preferredLocalUdpMultiplayerPort );
+-    return E_NOTIMPL;
++    TRACE( "iface %p, preferredLocalUdpMultiplayerPort %p.\n", iface, preferredLocalUdpMultiplayerPort );
++    if (!preferredLocalUdpMultiplayerPort) return E_INVALIDARG;
++    *preferredLocalUdpMultiplayerPort = PREFERRED_UDP_MULTIPLAYER_PORT;
++    return S_OK;
+ }
+ 
+-/* The platform has no actual port preference on this runtime; completing
+- * with 0 lets the caller's socket bind choose freely, which is what native
+- * GDK reports when no preference applies. */
+ static HRESULT WINAPI XNetworkingPreferredPortProvider( XAsyncOp op, const XAsyncProviderData *data )
+ {
+     IXThreadingImpl *threading;
+@@ -97,7 +99,7 @@
+         break;
+     case XAsyncOp_GetResult:
+         if (!data->buffer || data->bufferSize < sizeof(UINT16)) hr = HRESULT_FROM_WIN32( ERROR_INSUFFICIENT_BUFFER );
+-        else { *(UINT16 *)data->buffer = 0; hr = S_OK; }
++        else { *(UINT16 *)data->buffer = PREFERRED_UDP_MULTIPLAYER_PORT; hr = S_OK; }
+         break;
+     default:
+         hr = S_OK;
