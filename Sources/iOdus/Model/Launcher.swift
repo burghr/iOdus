@@ -44,6 +44,8 @@ final class GameLauncher {
     private var reservedID: String?
     /// Called when a game stops: the product ID and an error text, or nil.
     var onFinish: ((String, String?) -> Void)?
+    /// In `onFinish`: true when the game process ran, false when the start failed before it.
+    var gameRan = false
 
     private var service: StreamingProcess?
     private var serviceStartedOffline = false
@@ -421,6 +423,7 @@ final class GameLauncher {
 
     private func finish(_ id: String, _ error: String?) {
         reservedID = nil
+        gameRan = state == .playing(id: id)
         state = .idle
         onFinish?(id, error)
     }

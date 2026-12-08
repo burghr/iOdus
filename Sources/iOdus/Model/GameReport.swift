@@ -76,6 +76,37 @@ struct GameReportService {
     }
 }
 
+/// The report switches of Settings > Reports, and the reports that this Mac sent or declined.
+struct GameReportSettings {
+    enum List: String {
+        case sent = "reportsSent"
+        case declined = "reportsDeclined"
+    }
+
+    let defaults: UserDefaults
+
+    /// Ask for a report after a game. The default is on.
+    var ask: Bool {
+        get { defaults.object(forKey: "askForReport") as? Bool ?? true }
+        nonmutating set { defaults.set(newValue, forKey: "askForReport") }
+    }
+
+    /// Also report games that the player did not start in iOdus. The default is off.
+    var anyGame: Bool {
+        get { defaults.bool(forKey: "reportAnyGame") }
+        nonmutating set { defaults.set(newValue, forKey: "reportAnyGame") }
+    }
+
+    func contains(game: Game.ID, runtime: String, in list: List) -> Bool {
+        defaults.stringArray(forKey: list.rawValue)?.contains("\(game)/\(runtime)") ?? false
+    }
+
+    func add(game: Game.ID, runtime: String, to list: List) {
+        guard !contains(game: game, runtime: runtime, in: list) else { return }
+        defaults.set((defaults.stringArray(forKey: list.rawValue) ?? []) + ["\(game)/\(runtime)"], forKey: list.rawValue)
+    }
+}
+
 enum GameReportRow: Int, CaseIterable {
     case runtime, score, notes, send
 }
@@ -91,15 +122,33 @@ struct GameReportDraft: Equatable {
 }
 
 extension AppModel {
-    /// Only for a game that the player started in iOdus, in a build that can send reports.
+    /// Only for a game that the player started in iOdus (or any game, with the switch in
+    /// Settings > Reports), in a build that can send reports.
     func canReport(_ game: Game) -> Bool {
-        reportService != nil && playHistory.lastPlayed[game.id] != nil
+        reportService != nil && (reportSettings.anyGame || playHistory.lastPlayed[game.id] != nil)
+    }
+
+    /// After a game: asks for a report, unless the player reported this game with this
+    /// runtime or does not want the question. A crash counts too; a start that failed
+    /// before the game ran does not.
+    func askForReport(gameID: Game.ID, ran: Bool) {
+        guard let runtimeID = playRuntime.removeValue(forKey: gameID), ran, reportSettings.ask,
+              let game = game(gameID), canReport(game), runtimes.contains(where: { $0.id == runtimeID }),
+              !reportSettings.contains(game: gameID, runtime: runtimeID, in: .sent),
+              !reportSettings.contains(game: gameID, runtime: runtimeID, in: .declined),
+              installPrompt == nil, setup == nil, stream == nil, !isTyping, screen != .reportGame(gameID) else { return }
+        var prompt = InstallPrompt(game: game)
+        prompt.stage = .askReport(runtimeID: runtimeID)
+        installPrompt = prompt
     }
 
     /// Opens the report page. A report of the same game that was not sent stays.
-    func openReport(_ game: Game) {
+    /// `runtimeID` is the runtime of the game that just ended; nil: the one the game uses now.
+    func openReport(_ game: Game, runtimeID: String? = nil) {
         guard canReport(game) else { return }
-        if reportDraft.gameID != game.id { reportDraft = GameReportDraft(gameID: game.id) }
+        if reportDraft.gameID != game.id || (runtimeID != nil && runtimeID != reportDraft.runtimeID) {
+            reportDraft = GameReportDraft(gameID: game.id, runtimeID: runtimeID ?? "")
+        }
         if !runtimes.contains(where: { $0.id == reportDraft.runtimeID }) { reportDraft.runtimeID = runtime(for: game).id }
         reportDraft.row = .score
         stack.append(.reportGame(game.id))
@@ -161,13 +210,15 @@ extension AppModel {
             return
         }
         reportDraft.sending = true
+        let runtimeID = reportDraft.runtimeID
         do {
             let facts = reportFacts(for: game)
             let notes = reportDraft.notes.trimmingCharacters(in: .whitespacesAndNewlines)
             try await service.send(GameReport(
-                productId: game.id, installId: service.installID(), score: score, runtime: reportDraft.runtimeID,
+                productId: game.id, installId: service.installID(), score: score, runtime: runtimeID,
                 iodusVersion: facts.version, recipeVersion: facts.recipe, macChip: facts.chip, macos: facts.macOS,
                 notes: notes.isEmpty ? nil : notes))
+            reportSettings.add(game: game.id, runtime: runtimeID, to: .sent)
             // The player can be on another page now.
             if reportDraft.gameID == game.id { reportDraft = GameReportDraft() }
             if screen == .reportGame(game.id) { stack.removeLast() }

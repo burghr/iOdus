@@ -62,6 +62,10 @@ struct SettingsView: View {
                 SwitchView(on: model.updateChecker.enabled, scale: s)
             } else if row == .prereleases {
                 SwitchView(on: model.updateChecker.prereleases, scale: s)
+            } else if row == .askReport {
+                SwitchView(on: model.reportSettings.ask, scale: s)
+            } else if row == .reportAnyGame {
+                SwitchView(on: model.reportSettings.anyGame, scale: s)
             } else if let action {
                 Text(action)
                     .font(.system(size: 18 * s, weight: .medium))
@@ -147,6 +151,14 @@ struct SettingsView: View {
         case .prereleases:
             return ("flask", "Install pre-releases",
                     ["Get test versions before the full release. A pre-release can have more problems."], nil)
+        case .askReport:
+            return ("questionmark.bubble", "Ask for a report after a game",
+                    [model.reportService == nil ? "This build of iOdus cannot send reports."
+                         : "Only when you did not report the game with that runtime yet."], nil)
+        case .reportAnyGame:
+            return ("star.bubble", "Report any game",
+                    ["Also games that are not installed, or that you did not start in iOdus.",
+                     "Report only a game that you tested on a Mac."], nil)
         case .runtime:
             // A opens the runtimes page: the installed runtimes, downloads, and updates.
             var lines = model.runtimeStatus

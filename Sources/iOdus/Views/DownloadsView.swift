@@ -248,6 +248,16 @@ struct InstallPromptView: View {
                         .font(.system(size: 17 * s))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
+                case .askReport(let runtimeID):
+                    Text("Your report tells other players how well \(prompt.game.title) runs on a Mac. It takes a few seconds and has no account data.")
+                        .font(.system(size: 20 * s))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    info("Runtime", model.runtimes.first { $0.id == runtimeID }?.name ?? runtimeID, s)
+                    Text("\"Do not ask again\" is for this game with this runtime. To turn off the question for all games, go to Settings > Reports.")
+                        .font(.system(size: 17 * s))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 case .signOut:
                     Text("iOdus forgets your Xbox sign-in. Your installed games and saves stay on this Mac; sign in again to play them.")
                         .font(.system(size: 20 * s))
@@ -284,6 +294,10 @@ struct InstallPromptView: View {
                         button("Update", index: 0, enabled: true, s)
                         button("Play now", index: 1, enabled: true, s)
                         button("Cancel", index: 2, enabled: true, s)
+                    } else if case .askReport = prompt.stage {
+                        button("Report", index: 0, enabled: true, s)
+                        button("Not now", index: 1, enabled: true, s)
+                        button("Do not ask again", index: 2, enabled: true, s)
                     } else if case .failed = prompt.stage {
                         button("Close", index: 0, enabled: true, s)
                     } else {
@@ -312,6 +326,7 @@ struct InstallPromptView: View {
         case .stopMove: return "Stop the move?"
         case .offlinePC: return "Make this Mac the offline PC?"
         case .signOut: return "Sign out of Xbox?"
+        case .askReport: return "How did \(prompt.game.title) run?"
         default: break
         }
         return "Install \(prompt.game.title)?"

@@ -72,12 +72,14 @@ struct InstallPrompt: Equatable {
         case stopMove                                   // 0 = Stop the move, 1 = Continue
         case offlinePC(changes: String?)                // Not a game: 0 = Make offline PC, 1 = Cancel
         case signOut                                    // Not a game: 0 = Sign out, 1 = Cancel
+        case askReport(runtimeID: String)               // After a game: 0 = Report, 1 = Not now, 2 = Do not ask again
     }
 
     /// 0 = Install, 1 = Cancel; for a save conflict 0 = cloud, 1 = Mac, 2 = Cancel.
     var buttonCount: Int {
         if case .saveConflict = stage { return 3 }
         if case .runtimeUpdate = stage { return 3 }
+        if case .askReport = stage { return 3 }
         if case .failed = stage { return 1 }     // 0 = Close
         return 2
     }
@@ -267,6 +269,10 @@ final class AppModel: ObservableObject {
     @Published var reportDraft = GameReportDraft()
     /// Nil: this build cannot send reports. Tests and demo mode replace it.
     var reportService = GameReportService.standard
+    /// The report switches, and the reports that this Mac sent or declined.
+    var reportSettings = GameReportSettings(defaults: .standard)
+    /// The runtime of the last start of each game, for the question after the game.
+    var playRuntime: [String: String] = [:]
     let updateChecker = UpdateChecker()
     @Published var appUpdate: AppUpdateState = .idle
     var updateTimer: Timer?
@@ -306,6 +312,7 @@ final class AppModel: ObservableObject {
             if let startedAt = self.playStarted.removeValue(forKey: id) {
                 self.learnOfflineLicense(gameID: id, startedAt: startedAt)
             }
+            self.askForReport(gameID: id, ran: self.launcher.gameRan)
             Task {
                 await self.uploadSavesAfterGame(id)
                 await watcher?.stop()
@@ -537,6 +544,8 @@ final class AppModel: ObservableObject {
 
     func startDemo() {
         demo = true
+        UserDefaults.standard.removePersistentDomain(forName: "iodus-demo")
+        if let defaults = UserDefaults(suiteName: "iodus-demo") { reportSettings = GameReportSettings(defaults: defaults) }
         // Demo mode and tests never send a report.
         reportService = GameReportService(key: "demo", load: { _ in throw GameReportError("Demo mode cannot send reports.") })
         reportService?.installIDFile = FileManager.default.temporaryDirectory.appendingPathComponent("iodus-demo-report-id")
@@ -929,6 +938,7 @@ final class AppModel: ObservableObject {
         // The button changes to "Starting…" now; the start itself takes a moment.
         guard launcher.reserve(id: game.id, title: game.title) else { return }
         playStarted[game.id] = Date()
+        playRuntime[game.id] = runtime.id
         launcher.accountKey = accountName.isEmpty ? nil : LibraryCache.key(accountName)
         Task { await launcher.play(id: game.id, title: game.title, folder: URL(fileURLWithPath: path), saveSync: saveSync,
                                    using: runtime, options: options, overlay: overlayMode(for: game.id),
@@ -1144,6 +1154,11 @@ final class AppModel: ObservableObject {
             default: break
             }
             return
+        case .askReport(let runtimeID):
+            installPrompt = nil
+            if prompt.focus == 0 { openReport(prompt.game, runtimeID: runtimeID) }
+            if prompt.focus == 2 { reportSettings.add(game: prompt.game.id, runtime: runtimeID, to: .declined) }
+            return
         case .offlinePC:
             installPrompt = nil
             if prompt.focus == 0 { makeOfflinePC() }
@@ -1333,6 +1348,12 @@ final class AppModel: ObservableObject {
                 objectWillChange.send()
                 // A new check finds a pre-release now, or forgets it when the switch is off.
                 checkForUpdatesNow()
+            case .askReport:
+                reportSettings.ask.toggle()
+                objectWillChange.send()
+            case .reportAnyGame:
+                reportSettings.anyGame.toggle()
+                objectWillChange.send()
             case .exportLogs: exportLogs()
             default: break
             }
@@ -2066,7 +2087,7 @@ enum DetailAction: Int, CaseIterable {
 
 enum SettingsRow: Int, CaseIterable {
     case account, installFolder, downloadLimit, rescan, fullScreen, performance, appUpdate, releaseNotes, updates, prereleases, runtime, vcRuntime,
-         backend, exportLogs, about, offlinePC
+         backend, exportLogs, about, offlinePC, askReport, reportAnyGame
 }
 
 /// The state of the in-app update (Settings > Updates).
@@ -2091,7 +2112,7 @@ enum AppUpdateState: Equatable {
 /// The categories of the Settings page. Each one has few rows, so that a
 /// category always fits in the window.
 enum SettingsCategory: Int, CaseIterable, SettingsTab {
-    case account, games, display, runtimes, updates, about
+    case account, games, display, runtimes, updates, reports, about
 
     var title: String {
         switch self {
@@ -2100,6 +2121,7 @@ enum SettingsCategory: Int, CaseIterable, SettingsTab {
         case .display: "Display"
         case .runtimes: "Runtimes"
         case .updates: "Updates"
+        case .reports: "Reports"
         case .about: "About"
         }
     }
@@ -2111,6 +2133,7 @@ enum SettingsCategory: Int, CaseIterable, SettingsTab {
         case .display: "display"
         case .runtimes: "cpu"
         case .updates: "arrow.down.circle"
+        case .reports: "star.bubble"
         case .about: "info.circle"
         }
     }
@@ -2122,6 +2145,7 @@ enum SettingsCategory: Int, CaseIterable, SettingsTab {
         case .display: [.fullScreen, .performance]
         case .runtimes: [.runtime, .vcRuntime]
         case .updates: [.appUpdate, .releaseNotes, .updates, .prereleases]
+        case .reports: [.askReport, .reportAnyGame]
         case .about: [.about, .backend, .exportLogs]
         }
     }

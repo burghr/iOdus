@@ -55,6 +55,9 @@ or a fork of it. The Xbox account work is done by the backend,
   a choice when the Mac save and the cloud save are different, and save backups.
 - **Achievements:** A popup over the game when you unlock one, an achievement hub,
   and the list of each game.
+- **Compatibility:** Each game page shows how well the game runs with each runtime,
+  from the reports of the players. You can send a report with one to five stars.
+  A report has no account data, and the report page shows all that iOdus sends.
 - **Social:** Friends (online first) and Xbox messages in one Social page.
 - **Store:** "Recently added to PC Game Pass", all PC Game Pass games, "Coming to
   PC Game Pass", "Leaving PC Game Pass soon", "Trending games", and search.

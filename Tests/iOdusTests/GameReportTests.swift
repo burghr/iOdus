@@ -70,6 +70,66 @@ final class GameReportTests: XCTestCase {
         XCTAssertEqual(model.reportDraft, GameReportDraft())
     }
 
+    func testTheSwitchAllowsAReportOfAnyGame() {
+        let (model, game) = model(played: false)
+        model.stack = [.home, .settings]
+        model.tapSettingsCategory(SettingsCategory.reports.rawValue)
+        model.tapSettings(1)
+        XCTAssertTrue(model.reportSettings.anyGame)
+        XCTAssertTrue(model.canReport(game))
+        XCTAssertTrue(model.detailActions(for: game).contains(.compatibility))
+        model.tapSettings(1)
+        XCTAssertFalse(model.canReport(game))
+    }
+
+    /// The game ends: `ran` is false when the start failed before the game ran.
+    private func end(_ model: AppModel, _ game: Game, ran: Bool = true) -> Bool {
+        model.installPrompt = nil
+        model.playRuntime[game.id] = model.runtimes[0].id
+        model.askForReport(gameID: game.id, ran: ran)
+        return model.installPrompt?.stage == .askReport(runtimeID: model.runtimes[0].id)
+    }
+
+    func testTheQuestionAfterAGame() async {
+        let (model, game) = model()
+        XCTAssertFalse(end(model, game, ran: false), "The game did not run")
+        XCTAssertTrue(end(model, game))
+        model.tapPrompt(1)
+        XCTAssertTrue(end(model, game), "Not now: iOdus asks after the next game")
+
+        model.reportSettings.ask = false
+        XCTAssertFalse(end(model, game), "The switch is off")
+        model.reportSettings.ask = true
+
+        XCTAssertTrue(end(model, game))
+        model.tapPrompt(0)
+        XCTAssertEqual(model.screen, .reportGame(game.id))
+        XCTAssertEqual(model.reportDraft.runtimeID, model.runtimes[0].id)
+        model.reportDraft.score = 5
+        await model.sendReport(game)
+        XCTAssertEqual(requests.count, 1)
+        XCTAssertFalse(end(model, game), "This runtime has a report")
+        XCTAssertFalse(model.reportSettings.contains(game: game.id, runtime: "other", in: .sent), "Another runtime has none")
+    }
+
+    func testDoNotAskAgainIsForOneGame() {
+        let (model, game) = model()
+        let other = model.games[1]
+        model.playHistory.record(other.id)
+        XCTAssertTrue(end(model, game))
+        model.tapPrompt(2)
+        XCTAssertFalse(end(model, game))
+        XCTAssertTrue(end(model, other))
+    }
+
+    func testAnOpenDialogStays() {
+        let (model, game) = model()
+        model.installPrompt = InstallPrompt(game: model.games[1])
+        model.playRuntime[game.id] = model.runtimes[0].id
+        model.askForReport(gameID: game.id, ran: true)
+        XCTAssertEqual(model.installPrompt?.game.id, model.games[1].id)
+    }
+
     func testAScoreIsNecessary() async {
         let (model, game) = model()
         model.openReport(game)
