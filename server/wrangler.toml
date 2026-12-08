@@ -10,6 +10,10 @@ binding = "DB"
 database_name = "iodus-compat"
 database_id = "0754c660-e525-4916-ba58-836756e9bc80"
 
+# Stored logs have the IP address of each sender. `wrangler tail` works without them.
+[observability]
+enabled = false
+
 [triggers]
 crons = ["*/30 * * * *"]
 
