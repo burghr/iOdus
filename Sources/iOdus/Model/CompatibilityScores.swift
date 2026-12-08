@@ -7,9 +7,6 @@ struct CompatibilityScores: Equatable {
         var score: Double       // The median, 1 to 5
         var count: Int
 
-        /// "4" or "4.5"
-        var text: String { score == score.rounded() ? "\(Int(score))" : String(format: "%.1f", score) }
-
         /// A score between two steps has the meaning of the lower one.
         var meaning: String { GameReport.scores.first { Double($0.score) <= score }?.meaning ?? "" }
     }

@@ -27,10 +27,16 @@ final class CompatibilityPageTests: XCTestCase {
         "a":{"score":4.5,"count":2,"newestVersion":"0.1.20"},"b":{"score":9,"count":1,"newestVersion":"0.1.20"}
         """)
         XCTAssertEqual(parsed[game.id], ["a": .init(score: 4.5, count: 2)], "A score above 5 is dropped")
-        XCTAssertEqual(parsed[game.id]["a"]?.text, "4.5")
         XCTAssertEqual(parsed[game.id]["a"]?.meaning, "Minor issues")
         XCTAssertNil(CompatibilityScores.parse(Data(#"{"schema":2,"games":{}}"#.utf8)), "A newer schema")
         XCTAssertNil(CompatibilityScores.parse(Data("<html>".utf8)))
+    }
+
+    func testTheStars() {
+        XCTAssertEqual(StarsView.symbols(4), ["star.fill", "star.fill", "star.fill", "star.fill", "star"])
+        XCTAssertEqual(StarsView.symbols(1.5), ["star.fill", "star.leadinghalf.filled", "star", "star", "star"])
+        XCTAssertEqual(Set(StarsView.symbols(5)), ["star.fill"])
+        XCTAssertEqual(Set(StarsView.symbols(nil)), ["star"])
     }
 
     func testTheBestRuntimeIsFirstAndAnUnknownOneDoesNotShow() throws {

@@ -45,12 +45,8 @@ struct CompatibilityView: View {
             ForEach(Array(model.runtimeScores(for: game).enumerated()), id: \.element.id) { index, item in
                 if index > 0 { Rectangle().fill(.white.opacity(0.08)).frame(height: 1) }
                 HStack(spacing: 20 * s) {
-                    Text(item.score?.text ?? "–")
-                        .font(.system(size: 26 * s, weight: .bold))
-                        .monospacedDigit()
-                        .foregroundStyle(item.score == nil ? Theme.textSecondary : .black)
-                        .frame(width: 64 * s, height: 48 * s)
-                        .background(item.score?.color ?? .black.opacity(0.35), in: RoundedRectangle(cornerRadius: 8 * s))
+                    StarsView(score: item.score?.score, size: 24 * s)
+                        .frame(width: 160 * s, alignment: .leading)
                     VStack(alignment: .leading, spacing: 4 * s) {
                         Text(item.score?.meaning ?? "No reports yet")
                             .font(.system(size: 21 * s, weight: .semibold))
@@ -102,10 +98,6 @@ struct CompatibilityView: View {
                   value: count == 1 ? "1 change" : "\(count) changes", scale: s)
         }
     }
-}
-
-extension CompatibilityScores.Score {
-    var color: Color { score >= 4 ? Theme.buttonA : score >= 3 ? Theme.buttonY : Theme.buttonB }
 }
 
 /// The title and the scroll area of the two Compatibility pages. The row with the ID `focus` stays visible.

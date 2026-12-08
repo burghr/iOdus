@@ -251,13 +251,8 @@ struct GameDetailView: View {
             Image(systemName: action.symbol(for: game, play: model.playState))
             Text(action.title(for: game, play: model.playState))
             if action == .compatibility, let score = model.bestScore(for: game) {
-                Text(score.text)
-                    .font(.system(size: 18 * s, weight: .bold))
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 9 * s)
-                    .frame(height: 28 * s)
-                    .background(score.color, in: RoundedRectangle(cornerRadius: 5 * s))
-                    .accessibilityLabel("Score \(score.text) of 5")
+                // The focused button is white: black stars have more contrast there.
+                StarsView(score: score.score, size: 17 * s, color: focused ? .black : nil)
             }
         }
         .font(.system(size: 20 * s, weight: .semibold))

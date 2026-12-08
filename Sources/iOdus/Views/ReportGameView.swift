@@ -81,9 +81,8 @@ struct ReportGameView: View {
         HStack(spacing: 12 * s) {
             ForEach(GameReport.scores, id: \.score) { item in
                 let selected = model.reportDraft.score == item.score
-                VStack(spacing: 4 * s) {
-                    Text("\(item.score)")
-                        .font(.system(size: 28 * s, weight: .bold))
+                VStack(spacing: 8 * s) {
+                    StarsView(score: Double(item.score), size: 20 * s, color: .white)
                     Text(item.meaning)
                         .font(.system(size: 15 * s))
                         .multilineTextAlignment(.center)
