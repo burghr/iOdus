@@ -228,8 +228,9 @@ The Xbox runtime keeps the cloud saves of a game in the prefix of its runtime:
 - **Conflict:** When the Mac save and the cloud save both changed, Play asks which
   save to keep: "Use cloud save" or "Keep Mac save". iOdus backs up the Mac save
   before it downloads the cloud save.
-- **Save backups:** The game page lists the backups. A restores a backup (after a
-  new backup of the current save), and X deletes one.
+- **Save backups:** **Game settings > Files > Save backups** lists the backups. For a
+  game that is not installed, the button is on the game page. A restores a backup
+  (after a new backup of the current save), and X deletes one.
 
 ## Achievements
 

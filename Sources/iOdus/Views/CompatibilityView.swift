@@ -50,7 +50,7 @@ struct CompatibilityView: View {
                         .monospacedDigit()
                         .foregroundStyle(item.score == nil ? Theme.textSecondary : .black)
                         .frame(width: 64 * s, height: 48 * s)
-                        .background(color(item.score), in: RoundedRectangle(cornerRadius: 8 * s))
+                        .background(item.score?.color ?? .black.opacity(0.35), in: RoundedRectangle(cornerRadius: 8 * s))
                     VStack(alignment: .leading, spacing: 4 * s) {
                         Text(item.score?.meaning ?? "No reports yet")
                             .font(.system(size: 21 * s, weight: .semibold))
@@ -70,11 +70,6 @@ struct CompatibilityView: View {
         }
         .padding(.horizontal, 22 * s)
         .background(Theme.tile.opacity(0.9))
-    }
-
-    private func color(_ score: CompatibilityScores.Score?) -> Color {
-        guard let score else { return .black.opacity(0.35) }
-        return score.score >= 4 ? Theme.buttonA : score.score >= 3 ? Theme.buttonY : Theme.buttonB
     }
 
     private func list(_ rows: [CompatibilityRow], offset: Int, focus: Int, _ s: CGFloat) -> some View {
@@ -107,6 +102,10 @@ struct CompatibilityView: View {
                   value: count == 1 ? "1 change" : "\(count) changes", scale: s)
         }
     }
+}
+
+extension CompatibilityScores.Score {
+    var color: Color { score >= 4 ? Theme.buttonA : score >= 3 ? Theme.buttonY : Theme.buttonB }
 }
 
 /// The title and the scroll area of the two Compatibility pages. The row with the ID `focus` stays visible.

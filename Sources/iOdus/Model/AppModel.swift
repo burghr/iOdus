@@ -1703,7 +1703,8 @@ final class AppModel: ObservableObject {
         actions.append(.achievements)
         if game.installState == .installed { actions.append(.gameSettings) }
         if hasCompatibilityPage(game) { actions.append(.compatibility) }
-        if hasSaveBackups(game) { actions.append(.saves) }
+        // An installed game has its save backups in Game settings > Files.
+        if game.installState != .installed, hasSaveBackups(game) { actions.append(.saves) }
         return actions
     }
 
@@ -1793,6 +1794,7 @@ final class AppModel: ObservableObject {
             case .metalBackend: runtime.hasMetalBackendChoice
             case .dlss: runtime.supportsDLSS
             case .antiCheat: usesEasyAntiCheat(game)
+            case .saves: hasSaveBackups(game)
             default: true
             }
         }
@@ -1854,6 +1856,9 @@ final class AppModel: ObservableObject {
             if let path = downloads.installs[game.id]?.path {
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
             }
+            return
+        case .saves:
+            openSaveBackups(game)
             return
         case .move:
             requestMove(game)
@@ -2012,7 +2017,7 @@ enum DetailAction: Int, CaseIterable {
     case gameSettings   // Only for an installed game
     case compatibility  // Only for a game with a recipe or a score, or that the player can report
     case uninstall      // Only for an installed game
-    case saves          // Only when the title has save backups; always the last button
+    case saves          // Only for a game with save backups that is not installed; always the last button
 
     func title(for game: Game, play: PlayState = .idle) -> String {
         switch self {

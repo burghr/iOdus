@@ -3,7 +3,8 @@ import Foundation
 /// The Save backups page of a game: restore or delete the copies that iOdus
 /// made of the Mac saves.
 extension AppModel {
-    /// The buttons of the game page. "Save backups" shows only when the title has backups.
+    /// "Save backups" shows only when the title has backups: in Game settings > Files, or on
+    /// the page of a game that is not installed.
     func hasSaveBackups(_ game: Game) -> Bool {
         if demo { return game.id == games.dropFirst().first?.id }
         guard let titleId = game.titleId else { return false }

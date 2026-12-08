@@ -98,6 +98,11 @@ extension AppModel {
         }
     }
 
+    /// The score of the best runtime, for the button of the game page. Nil without reports.
+    func bestScore(for game: Game) -> CompatibilityScores.Score? {
+        compatibilityScores[game.id].isEmpty ? nil : runtimeScores(for: game).first?.score
+    }
+
     func compatibilityTasks(for game: Game) -> [CompatibilityTask] {
         var tasks: [CompatibilityTask] = []
         // A runtime that this macOS cannot run has no name here: the game page tells the player.

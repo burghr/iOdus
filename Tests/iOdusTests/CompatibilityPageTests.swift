@@ -38,6 +38,7 @@ final class CompatibilityPageTests: XCTestCase {
         let current = model.runtime(for: game).id
         XCTAssertEqual(model.runtimeScores(for: game).map(\.id), [current], "The runtime in use shows without a report")
         XCTAssertNil(model.runtimeScores(for: game)[0].score)
+        XCTAssertNil(model.bestScore(for: game))
 
         let other = try XCTUnwrap(RuntimeDownload.catalog.first { $0.id != current })
         model.compatibilityScores = try scores(game, """
@@ -45,6 +46,7 @@ final class CompatibilityPageTests: XCTestCase {
         """)
         XCTAssertEqual(model.runtimeScores(for: game).map(\.id), [other.id, current])
         XCTAssertEqual(model.runtimeScores(for: game).map(\.inUse), [false, true])
+        XCTAssertEqual(model.bestScore(for: game)?.score, 4, "The unknown runtime does not count")
     }
 
     func testAGameWithoutARecipeHasThePageOnlyWithAScoreOrAfterAStart() throws {

@@ -171,6 +171,9 @@ struct GameSettingsView: View {
             return ("folder", "Show in Finder",
                     [path.isEmpty ? "Opens the folder of the game."
                                   : path.replacingOccurrences(of: NSHomeDirectory(), with: "~")], nil)
+        case .saves:
+            return ("clock.arrow.circlepath", "Save backups",
+                    ["Restore or delete the copies of your saves that iOdus made."], nil)
         case .move:
             if let move = model.downloads.move, move.productId == game.id {
                 return ("arrow.right.circle", "Move to another folder",

@@ -84,7 +84,7 @@ struct GameOptionsStore {
 
 /// The rows of the Game settings page.
 enum GameSettingsRow: Int, CaseIterable {
-    case runtime, metalBackend, dlss, display, resetDisplay, retina, performance, antiCheat, showInFinder, move, uninstall
+    case runtime, metalBackend, dlss, display, resetDisplay, retina, performance, antiCheat, showInFinder, saves, move, uninstall
 }
 
 /// The categories of the Game settings page, as on the Settings page. Each one has a
@@ -115,7 +115,7 @@ enum GameSettingsCategory: Int, CaseIterable, SettingsTab {
         case .runtime: [.runtime, .antiCheat]
         case .graphics: [.metalBackend, .dlss, .performance]
         case .display: [.display, .retina, .resetDisplay]
-        case .files: [.showInFinder, .move, .uninstall]
+        case .files: [.showInFinder, .saves, .move, .uninstall]
         }
     }
 }
