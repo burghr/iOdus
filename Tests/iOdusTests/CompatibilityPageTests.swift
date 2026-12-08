@@ -32,6 +32,12 @@ final class CompatibilityPageTests: XCTestCase {
         XCTAssertNil(CompatibilityScores.parse(Data("<html>".utf8)))
     }
 
+    func testTheHoverHint() {
+        XCTAssertEqual(CompatibilityScores.Score(score: 4, count: 1).hint,
+                       "Mac compatibility: 4 of 5, Minor issues\nFrom 1 player report for the best runtime")
+        XCTAssertTrue(CompatibilityScores.Score(score: 5, count: 3).hint.contains("5 of 5, Perfect\nFrom 3 player reports"))
+    }
+
     func testTheStars() {
         XCTAssertEqual(StarsView.symbols(4), ["star.fill", "star.fill", "star.fill", "star.fill", "star"])
         XCTAssertEqual(StarsView.symbols(1.5), ["star.fill", "star.leadinghalf.filled", "star", "star", "star"])

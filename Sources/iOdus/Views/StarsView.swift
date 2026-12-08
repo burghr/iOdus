@@ -37,22 +37,24 @@ struct StarsView: View {
     }
 }
 
-/// A compatibility score as a number, for the corner of a library or Store tile.
+/// A compatibility score as a number, for the corner of a game tile. The pointer shows what it means.
 struct ScoreBadge: View {
-    let score: Double
+    let score: CompatibilityScores.Score
     let scale: CGFloat
 
     var body: some View {
         let s = scale
-        Text(score.formatted(.number.precision(.fractionLength(0...1))))
+        Text(score.number)
             .font(.system(size: 17 * s, weight: .heavy))
             .monospacedDigit()
             .foregroundStyle(.black)
             .padding(.horizontal, 8 * s)
             .frame(minWidth: 32 * s, minHeight: 32 * s)
-            .background(StarsView.color(score), in: Capsule())
+            .background(StarsView.color(score.score), in: Capsule())
             .shadow(color: .black.opacity(0.5), radius: 4 * s, y: 1 * s)
+            .contentShape(Capsule())
+            .hoverHint(score.hint)
+            .accessibilityLabel("Compatibility \(score.number) of 5")
             .padding(10 * s)
-            .accessibilityLabel("Compatibility \(score.formatted()) of 5")
     }
 }

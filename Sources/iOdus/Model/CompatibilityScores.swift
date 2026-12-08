@@ -9,6 +9,14 @@ struct CompatibilityScores: Equatable {
 
         /// A score between two steps has the meaning of the lower one.
         var meaning: String { GameReport.scores.first { Double($0.score) <= score }?.meaning ?? "" }
+
+        /// The score as text, with at most one decimal.
+        var number: String { score.formatted(.number.precision(.fractionLength(0...1))) }
+
+        /// The hover hint of the badge on a tile.
+        var hint: String {
+            "Mac compatibility: \(number) of 5, \(meaning)\nFrom \(count == 1 ? "1 player report" : "\(count) player reports") for the best runtime"
+        }
     }
 
     private struct File: Decodable {

@@ -212,6 +212,7 @@ struct RootContent: View {
                     AccountView(scale: s)
                 }
             }
+            .hoverHintLayer(scale: s)
             .overlay(alignment: .top) {
                 TopBar(scale: s)
                     .padding(.horizontal, Theme.sidePadding * s)

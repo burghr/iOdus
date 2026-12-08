@@ -69,7 +69,7 @@ struct HomeView: View {
 
         return HStack(alignment: .bottom, spacing: gap) {
             ForEach(Array(model.recent.enumerated()), id: \.element.id) { i, game in
-                GameTile(game: game, scale: s)
+                GameTile(game: game, scale: s, score: model.bestScore(for: game.id))
                     .frame(width: i == index ? big : small, height: i == index ? big : small)
                     .focusFrame(focusedRow && index == i, scale: s)
                     .onTapGesture { model.tapHome(row: 0, index: i) }
@@ -161,9 +161,10 @@ struct GameTile: View {
     let game: Game
     let scale: CGFloat
     /// The library grid, where almost every game is Game Pass and not installed:
-    /// shows the compatibility score, and leaves Game Pass and Installed to the filters.
+    /// leaves Game Pass and Installed to the filters.
     var library = false
-    var score: Double?
+    /// The compatibility score. Nil without reports.
+    var score: CompatibilityScores.Score?
 
     var body: some View {
         let s = scale
@@ -189,15 +190,19 @@ struct GameTile: View {
                 }
             }
             .overlay(alignment: .topTrailing) {
-                if library {
+                VStack(alignment: .trailing, spacing: 0) {
                     if let score { ScoreBadge(score: score, scale: s) }
-                } else if game.installState == .notInstalled {
-                    Image(systemName: "icloud.and.arrow.down")
-                        .font(.system(size: 16 * s, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(8 * s)
-                        .background(.black.opacity(0.45), in: Circle())
-                        .padding(8 * s)
+                    if !library && game.installState == .notInstalled {
+                        Image(systemName: "icloud.and.arrow.down")
+                            .font(.system(size: 16 * s, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(8 * s)
+                            .background(.black.opacity(0.45), in: Circle())
+                            .contentShape(Circle())
+                            .hoverHint("Not installed")
+                            .padding(.horizontal, 8 * s)
+                            .padding(.top, score == nil ? 8 * s : 0)
+                    }
                 }
             }
             .overlay(alignment: .bottom) {

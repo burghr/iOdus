@@ -201,7 +201,7 @@ struct StoreView: View {
             SnapshotScroll(axis: .horizontal, margin: side) {
                 HStack(spacing: gap) {
                     ForEach(Array(row.items.enumerated()), id: \.element.id) { i, item in
-                        StoreTile(item: item, inLibrary: model.inLibrary(item.id), score: model.bestScore(for: item.id)?.score, scale: s,
+                        StoreTile(item: item, inLibrary: model.inLibrary(item.id), score: model.bestScore(for: item.id), scale: s,
                                   badgesGamePass: badgesGamePass)
                             .frame(width: tile, height: tile)
                             .focusFrame(model.storeFocus == .rows && model.storeRow == r && focusedIndex == i, scale: s)
@@ -257,7 +257,7 @@ struct StoreView: View {
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(tile), spacing: gap), count: c),
                       alignment: .leading, spacing: gap) {
                 ForEach(Array(model.storeResults.enumerated()), id: \.element.id) { i, item in
-                    StoreTile(item: item, inLibrary: model.inLibrary(item.id), score: model.bestScore(for: item.id)?.score, scale: s,
+                    StoreTile(item: item, inLibrary: model.inLibrary(item.id), score: model.bestScore(for: item.id), scale: s,
                               badgesGamePass: !(model.storeBrowse?.items.allSatisfy(\.gamePass) ?? false))
                         .frame(width: tile, height: tile)
                         .focusFrame(model.storeFocus == .results && model.storeResultIndex == i, scale: s)
@@ -325,7 +325,7 @@ struct SeeAllTile: View {
 struct StoreTile: View {
     let item: StoreItem
     let inLibrary: Bool
-    let score: Double?
+    let score: CompatibilityScores.Score?
     let scale: CGFloat
     var badgesGamePass = true
 
@@ -355,7 +355,7 @@ struct StoreTile: View {
                 if let score { ScoreBadge(score: score, scale: s) }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel([item.title, label, score.map { "compatibility \($0.formatted()) of 5" }]
+            .accessibilityLabel([item.title, label, score.map { "compatibility \($0.number) of 5" }]
                 .compactMap { $0 }.joined(separator: ", "))
             .accessibilityAddTraits(.isButton)
     }
