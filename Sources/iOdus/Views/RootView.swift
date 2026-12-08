@@ -377,6 +377,7 @@ struct RootContent: View {
             return [.init(.a, "Send"), .init(.b, "Back")]
         case .detail(let id):
             if model.storeMedia != nil { return [.init(.b, "Close")] }
+            if model.playMenuIndex != nil { return [.init(.a, "Select"), .init(.b, "Close")] }
             guard let i = model.detailMediaIndex else { return [.init(.a, "Select"), .init(.b, "Back")] }
             let media = model.storeMediaList(id)
             let onTrailer = i < media.count && { if case .trailer = media[i] { return true } else { return false } }()

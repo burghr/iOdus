@@ -97,7 +97,9 @@ final class AppModel: ObservableObject {
     static let shared = AppModel()
 
     @Published var games: [Game] = []
-    @Published var stack: [Screen] = [.home]
+    @Published var stack: [Screen] = [.home] {
+        didSet { if stack != oldValue, playMenuIndex != nil { playMenuIndex = nil } }
+    }
     @Published var account: AccountState = .checking
     @Published var gamertag = ""
     @Published var gamerpic: NSImage?
@@ -229,6 +231,8 @@ final class AppModel: ObservableObject {
     @Published var libraryFocus: LibraryFocus = .grid
     @Published var librarySearch = ""
     @Published var detailIndex = 0
+    /// The focused item of the open menu next to Play or Install (playMenuActions). Nil: closed.
+    @Published var playMenuIndex: Int?
     /// The focused picture of the game page's media strip, or nil on the buttons.
     @Published var detailMediaIndex: Int?
     @Published var saveBackupList: [SaveBackup] = []
@@ -1352,6 +1356,11 @@ final class AppModel: ObservableObject {
                 storeMedia = i
                 return
             }
+            if let i = playMenuIndex {
+                playMenuIndex = nil
+                detailAction(Self.playMenuActions[i], game: game)
+                return
+            }
             let actions = detailActions(for: game)
             guard detailIndex < actions.count else { return }
             detailAction(actions[detailIndex], game: game)
@@ -1431,6 +1440,10 @@ final class AppModel: ObservableObject {
         // B on a "See all" page goes back to the Store rows.
         if screen == .store, storeBrowse != nil {
             closeStoreBrowse()
+            return
+        }
+        if playMenuIndex != nil {
+            playMenuIndex = nil
             return
         }
         // B in the media viewer closes it, not the Store page.
@@ -1548,8 +1561,17 @@ final class AppModel: ObservableObject {
     }
 
     func tapDetail(_ index: Int) {
-        detailIndex = index
+        let menuWasOpen = playMenuIndex != nil
+        playMenuIndex = nil
         detailMediaIndex = nil
+        // A second click on the arrow closes the menu.
+        if menuWasOpen, detailIndex == index { return }
+        detailIndex = index
+        confirm()
+    }
+
+    func tapPlayMenu(_ index: Int) {
+        playMenuIndex = index
         confirm()
     }
 
@@ -1609,6 +1631,8 @@ final class AppModel: ObservableObject {
             openAchievements(game)
         case .saves:
             openSaveBackups(game)
+        case .playMenu:
+            playMenuIndex = Self.playMenuActions.firstIndex(of: .stream)
         case .stream:
             startStream(game)
         case .gameSettings:
@@ -1665,13 +1689,17 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// The buttons of the game page. Stream shows only for cloud games.
+    /// The menu of the arrow next to Play or Install.
+    static let playMenuActions: [DetailAction] = [.primary, .stream]
+
+    /// The buttons of the game page. A cloud game has an arrow next to Play or Install, with
+    /// Stream in its menu. Without Play and Install, Stream is a button.
     func detailActions(for game: Game) -> [DetailAction] {
         // A game that only a publisher launcher can install, or that is not out yet, has no Install button.
         let noInstall = game.installState == .notInstalled
             && (game.launcher != nil || storeDetails[game.id]?.upcoming == true)
         var actions: [DetailAction] = noInstall ? [] : [.primary]
-        if isCloudGame(game) { actions.append(.stream) }
+        if isCloudGame(game) { actions.append(noInstall ? .stream : .playMenu) }
         actions.append(.achievements)
         if game.installState == .installed { actions.append(.gameSettings) }
         if hasCompatibilityPage(game) { actions.append(.compatibility) }
@@ -1947,6 +1975,11 @@ final class AppModel: ObservableObject {
             }
             return
         }
+        if let i = playMenuIndex {
+            if d == .up { playMenuIndex = max(0, i - 1) }
+            if d == .down { playMenuIndex = min(Self.playMenuActions.count - 1, i + 1) }
+            return
+        }
         switch d {
         case .down where media > 0: detailMediaIndex = 0
         case .left: detailIndex = max(0, detailIndex - 1)
@@ -1975,6 +2008,7 @@ final class AppModel: ObservableObject {
 
 enum DetailAction: Int, CaseIterable {
     case primary, achievements, stream
+    case playMenu       // The arrow next to Play or Install, only for a cloud game
     case gameSettings   // Only for an installed game
     case compatibility  // Only for a game with a recipe or a score, or that the player can report
     case uninstall      // Only for an installed game
@@ -1994,6 +2028,7 @@ enum DetailAction: Int, CaseIterable {
             }
         case .achievements: return "Achievements"
         case .stream: return "Stream"
+        case .playMenu: return "More ways to play"
         case .gameSettings: return "Game settings"
         case .compatibility: return "Compatibility"
         case .uninstall: return "Uninstall"
@@ -2015,6 +2050,7 @@ enum DetailAction: Int, CaseIterable {
             }
         case .achievements: return "trophy.fill"
         case .stream: return "cloud.fill"
+        case .playMenu: return "chevron.down"
         case .gameSettings: return "slider.horizontal.3"
         case .compatibility: return "wrench.and.screwdriver"
         case .uninstall: return "trash"

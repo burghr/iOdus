@@ -211,13 +211,25 @@ final class StreamModelTests: XCTestCase {
         let cloud = model.games[0], local = model.games[2]
         // An installed game has Game settings (with Show in Finder and Uninstall); another game has Manage.
         let rest: (Game) -> [DetailAction] = { $0.installState == .installed ? [.achievements, .gameSettings] : [.achievements] }
-        XCTAssertEqual(model.detailActions(for: cloud), [.primary, .stream] + rest(cloud))
+        XCTAssertEqual(model.detailActions(for: cloud), [.primary, .playMenu] + rest(cloud))
         XCTAssertEqual(model.detailActions(for: local), [.primary] + rest(local))
 
         model.stack = [.home, .detail(cloud.id)]
         model.move(.right)
         XCTAssertEqual(model.detailIndex, 1)
         model.confirm()
+        XCTAssertNil(model.stream, "A on the arrow opens the menu")
+        XCTAssertEqual(model.playMenuIndex.map { AppModel.playMenuActions[$0] }, .stream)
+        model.move(.right); model.move(.up); model.move(.up)
+        XCTAssertEqual(model.playMenuIndex, 0)
+        XCTAssertEqual(model.detailIndex, 1, "The menu has the input")
+        model.back()
+        XCTAssertNil(model.playMenuIndex)
+        XCTAssertEqual(model.stack, [.home, .detail(cloud.id)], "B closes only the menu")
+        model.tapDetail(1); model.tapDetail(1)
+        XCTAssertNil(model.playMenuIndex, "A second click on the arrow closes the menu")
+        model.confirm(); model.confirm()
+        XCTAssertNil(model.playMenuIndex)
         XCTAssertNotNil(model.stream, "A on Stream opens the stream screen")
 
         // The stream has the input: iOdus does not move, go back, or type.

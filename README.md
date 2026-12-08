@@ -262,8 +262,8 @@ The Xbox runtime keeps the cloud saves of a game in the prefix of its runtime:
 
 ## Cloud streaming
 
-- Games in the Xbox Cloud Gaming list show **Stream** on their game page. When the
-  cloud list has an edition of the game (for example "Standard Edition"), iOdus
+- Games in the Xbox Cloud Gaming list have an arrow next to **Play** or **Install** on
+  their game page. Select the arrow, then **Stream**. When the cloud list has an edition of the game (for example "Standard Edition"), iOdus
   finds that edition through the Store data.
 - iOdus opens the official web player in a web view, and covers it with its own
   screens: loading, the queue, and errors. You sign in on Microsoft's real page.

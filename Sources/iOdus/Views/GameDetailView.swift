@@ -56,11 +56,8 @@ struct GameDetailView: View {
                         .foregroundStyle(line.color)
                 }
                 Spacer().frame(height: 20 * s - 18 * s)
-                HStack(spacing: 16 * s) {
-                    ForEach(Array(model.detailActions(for: game).enumerated()), id: \.element) { i, action in
-                        actionButton(action, index: i, s)
-                    }
-                }
+                actionRow(s)
+                    .zIndex(1)      // The open menu covers the text under the buttons.
                 if game.installState == .notInstalled, let details, details.upcoming, let date = details.releaseText {
                     Label("\(game.title) comes out on \(date). You can install it then.",
                           systemImage: "calendar")
@@ -176,9 +173,80 @@ struct GameDetailView: View {
         return "on " + date.formatted(date: .abbreviated, time: .omitted)
     }
 
+    private func actionRow(_ s: CGFloat) -> some View {
+        let actions = model.detailActions(for: game)
+        // Play or Install and its arrow are one button with two parts.
+        let split = actions.firstIndex(of: .playMenu)
+        return HStack(spacing: 16 * s) {
+            ForEach(Array(actions.enumerated()), id: \.element) { i, action in
+                if action == .primary, let split {
+                    HStack(spacing: 0) {
+                        buttonLabel(action, index: i, s)
+                        Rectangle().fill(.black.opacity(0.35)).frame(width: 2 * s, height: 60 * s)
+                        menuArrow(index: split, s)
+                    }
+                    // One frame for both parts. The arrow is white while it has the focus.
+                    .focusFrame(isFocused(i) || isFocused(split), scale: s, radius: 4)
+                    .overlay(alignment: .topLeading) {
+                        if let focus = model.playMenuIndex { playMenu(focus: focus, s).offset(y: 74 * s) }
+                    }
+                    .zIndex(1)
+                } else if action != .playMenu {
+                    actionButton(action, index: i, s)
+                }
+            }
+        }
+    }
+
+    private func menuArrow(index: Int, _ s: CGFloat) -> some View {
+        Image(systemName: DetailAction.playMenu.symbol(for: game))
+            .font(.system(size: 18 * s, weight: .bold))
+            .foregroundStyle(isFocused(index) ? Color.black : .white)
+            .frame(width: 52 * s, height: 60 * s)
+            .background(isFocused(index) ? Color.white : Theme.accent)
+            .contentShape(Rectangle())
+            .onTapGesture { model.tapDetail(index) }
+            .accessibilityLabel(DetailAction.playMenu.title(for: game))
+    }
+
+    private func playMenu(focus: Int, _ s: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(AppModel.playMenuActions.enumerated()), id: \.element) { i, action in
+                HStack(spacing: 14 * s) {
+                    Image(systemName: action.symbol(for: game, play: model.playState)).frame(width: 28 * s)
+                    Text(action.title(for: game, play: model.playState))
+                    Spacer(minLength: 0)
+                }
+                .font(.system(size: 20 * s, weight: .semibold))
+                .foregroundStyle(i == focus ? Color.black : .white)
+                .padding(.horizontal, 18 * s)
+                .frame(width: 260 * s, height: 54 * s)
+                .background(i == focus ? Color.white : .clear, in: RoundedRectangle(cornerRadius: 4 * s))
+                .contentShape(Rectangle())
+                .onTapGesture { model.tapPlayMenu(i) }
+            }
+        }
+        .padding(6 * s)
+        .background(Theme.tile, in: RoundedRectangle(cornerRadius: 8 * s))
+        .overlay(RoundedRectangle(cornerRadius: 8 * s).strokeBorder(.white.opacity(0.15), lineWidth: 1))
+        .shadow(color: .black.opacity(0.6), radius: 18 * s, y: 8 * s)
+        .fixedSize()
+    }
+
+    private func isFocused(_ index: Int) -> Bool {
+        model.detailIndex == index && model.detailMediaIndex == nil && model.playMenuIndex == nil
+    }
+
     private func actionButton(_ action: DetailAction, index: Int, _ s: CGFloat) -> some View {
-        let focused = model.detailIndex == index && model.detailMediaIndex == nil
-        let primary = action == .primary
+        buttonLabel(action, index: index, s)
+            .focusFrame(isFocused(index), scale: s, radius: 4)
+    }
+
+    /// A button without its focus frame.
+    private func buttonLabel(_ action: DetailAction, index: Int, _ s: CGFloat) -> some View {
+        let focused = isFocused(index)
+        // The first way to play is green: Play or Install, or Stream for a game that iOdus cannot install.
+        let primary = action == .primary || action == .stream
         return HStack(spacing: 12 * s) {
             Image(systemName: action.symbol(for: game, play: model.playState))
             Text(action.title(for: game, play: model.playState))
@@ -188,7 +256,6 @@ struct GameDetailView: View {
         .padding(.horizontal, primary ? 44 * s : 26 * s)
         .frame(height: 60 * s)
         .background(primary ? Theme.accent : (focused ? Color.white : Theme.tile.opacity(0.9)))
-        .focusFrame(focused, scale: s, radius: 4)
         .contentShape(Rectangle())
         .onTapGesture { model.tapDetail(index) }
     }
