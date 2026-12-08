@@ -124,7 +124,7 @@ struct ReportGameView: View {
     private func sentData(_ s: CGFloat) -> some View {
         let facts = model.reportFacts(for: game)
         let parts = ["product ID \(game.id)", "iOdus \(facts.version)", facts.recipe.map { "recipe version \($0)" },
-                     facts.chip, "macOS \(facts.macOS)", "a random ID of this iOdus install"].compactMap { $0 }
+                     facts.chip, "macOS \(facts.macOS)", "an ID made from the hardware ID of this Mac"].compactMap { $0 }
         return Text("iOdus also sends: \(parts.joined(separator: ", ")). It sends no account data.")
             .font(.system(size: 16 * s))
             .foregroundStyle(Theme.textSecondary)

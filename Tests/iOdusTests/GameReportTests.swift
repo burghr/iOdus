@@ -24,6 +24,7 @@ final class GameReportTests: XCTestCase {
         if played { model.playHistory.record(game.id) }
         model.reportService = GameReportService(
             url: URL(string: "https://test.invalid/reports")!, key: "test-key",
+            hardwareID: { nil },
             installIDFile: folder.appendingPathComponent("support/report-id"),
             load: { @MainActor request in
                 self.requests.append(request)
@@ -197,6 +198,20 @@ final class GameReportTests: XCTestCase {
         let (failed, _) = await answerAfterANewDraft(status: 500)
         XCTAssertEqual(failed.reportDraft.notes, "New")
         XCTAssertFalse(failed.reportDraft.sending)
+    }
+
+    func testTheIDComesFromTheHardwareButDoesNotShowIt() throws {
+        let hardware = "01234567-89AB-CDEF-0123-456789ABCDEF"
+        func id(_ hardware: String, _ file: String) throws -> String {
+            try GameReportService(key: "", hardwareID: { hardware }, installIDFile: folder.appendingPathComponent(file)).installID()
+        }
+        let first = try id(hardware, "a")
+        XCTAssertEqual(try id(hardware.lowercased(), "b"), first, "A new install has the same ID")
+        XCTAssertNotEqual(try id("11234567-89AB-CDEF-0123-456789ABCDEF", "a"), first)
+        XCTAssertNotEqual(first, hardware.lowercased())
+        XCTAssertNotNil(UUID(uuidString: first), "The service accepts only this form")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("a").path))
+        XCTAssertNotNil(GameReportService.platformUUID().flatMap(UUID.init(uuidString:)), "This Mac has a hardware UUID")
     }
 
     func testTheInstallIDStaysTheSame() throws {

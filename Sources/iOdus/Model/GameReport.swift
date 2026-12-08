@@ -1,10 +1,12 @@
+import CryptoKit
 import Foundation
+import IOKit
 
 /// The report of a player: how well a game runs with one runtime. This is all that
 /// iOdus sends. It has no account data: no gamertag, no XUID, no email address.
 struct GameReport: Codable, Equatable {
     var productId: String
-    /// A random ID of this iOdus install, so that a new report replaces the old one.
+    /// An ID of this Mac (`GameReportService.installID`), so that a new report replaces the old one.
     var installId: String
     var score: Int
     var runtime: String
@@ -32,6 +34,8 @@ struct GameReportError: LocalizedError, Equatable {
 struct GameReportService {
     var url = URL(string: "https://iodus-compat.burghrbytes.com/reports")!
     var key: String
+    var hardwareID: () -> String? = Self.platformUUID
+    /// The ID of a Mac that gives no hardware ID.
     var installIDFile = GameRuntime.support.appendingPathComponent("report-id")
     var load: (URLRequest) async throws -> (Data, URLResponse) = { try await URLSession.shared.data(for: $0) }
 
@@ -48,8 +52,24 @@ struct GameReportService {
         return GameReportService(url: url, key: key)
     }
 
-    /// The random ID of this install. The first report makes it.
+    /// The hardware UUID of this Mac. It stays the same after a new install of iOdus or macOS.
+    static func platformUUID() -> String? {
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPlatformExpertDevice"))
+        guard service != 0 else { return nil }
+        defer { IOObjectRelease(service) }
+        return IORegistryEntryCreateCFProperty(service, "IOPlatformUUID" as CFString, kCFAllocatorDefault, 0)?
+            .takeRetainedValue() as? String
+    }
+
+    /// One ID for each Mac: a hash of the hardware UUID, in the form of a UUID. The hardware
+    /// UUID itself does not leave the Mac, and the hash is only for the reports of iOdus.
+    /// Without a hardware UUID, the first report makes a random ID.
     func installID() throws -> String {
+        if let hardware = hardwareID(), !hardware.isEmpty {
+            let b = Array(SHA256.hash(data: Data("iodus-report:\(hardware.lowercased())".utf8)))
+            return UUID(uuid: (b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
+                               b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15])).uuidString.lowercased()
+        }
         if let text = try? String(contentsOf: installIDFile, encoding: .utf8),
            let id = UUID(uuidString: text.trimmingCharacters(in: .whitespacesAndNewlines)) {
             return id.uuidString.lowercased()
