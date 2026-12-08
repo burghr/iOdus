@@ -12,9 +12,16 @@ struct StarsView: View {
         return (0..<5).map { halves >= $0 * 2 + 2 ? "star.fill" : halves == $0 * 2 + 1 ? "star.leadinghalf.filled" : "star" }
     }
 
+    /// From green (5) to red (1). A score between two steps has the color of the lower one.
     static func color(_ score: Double?) -> Color {
         guard let score else { return Theme.textSecondary }
-        return score >= 4 ? Theme.buttonA : score >= 3 ? Theme.buttonY : Theme.buttonB
+        switch score {
+        case 5...: return Theme.buttonA
+        case 4...: return Color(red: 0.70, green: 0.80, blue: 0.22)
+        case 3...: return Theme.buttonY
+        case 2...: return Color(red: 0.96, green: 0.52, blue: 0.16)
+        default: return Theme.buttonB
+        }
     }
 
     var body: some View {
@@ -27,5 +34,25 @@ struct StarsView: View {
         .foregroundStyle(color ?? Self.color(score))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(score.map { "\($0.formatted()) of 5 stars" } ?? "No score")
+    }
+}
+
+/// A compatibility score as a number, for the corner of a library or Store tile.
+struct ScoreBadge: View {
+    let score: Double
+    let scale: CGFloat
+
+    var body: some View {
+        let s = scale
+        Text(score.formatted(.number.precision(.fractionLength(0...1))))
+            .font(.system(size: 17 * s, weight: .heavy))
+            .monospacedDigit()
+            .foregroundStyle(.black)
+            .padding(.horizontal, 8 * s)
+            .frame(minWidth: 32 * s, minHeight: 32 * s)
+            .background(StarsView.color(score), in: Capsule())
+            .shadow(color: .black.opacity(0.5), radius: 4 * s, y: 1 * s)
+            .padding(10 * s)
+            .accessibilityLabel("Compatibility \(score.formatted()) of 5")
     }
 }

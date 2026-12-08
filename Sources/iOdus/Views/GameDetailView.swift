@@ -250,7 +250,7 @@ struct GameDetailView: View {
         return HStack(spacing: 12 * s) {
             Image(systemName: action.symbol(for: game, play: model.playState))
             Text(action.title(for: game, play: model.playState))
-            if action == .compatibility, let score = model.bestScore(for: game) {
+            if action == .compatibility, let score = model.bestScore(for: game.id) {
                 // The focused button is white: black stars have more contrast there.
                 StarsView(score: score.score, size: 17 * s, color: focused ? .black : nil)
             }

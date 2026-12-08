@@ -95,9 +95,11 @@ extension AppModel {
         }
     }
 
-    /// The score of the best runtime, for the button of the game page. Nil without reports.
-    func bestScore(for game: Game) -> CompatibilityScores.Score? {
-        compatibilityScores[game.id].isEmpty ? nil : runtimeScores(for: game).first?.score
+    /// The score of the best runtime that iOdus knows, for the game page and the tiles.
+    /// Nil without reports.
+    func bestScore(for id: Game.ID) -> CompatibilityScores.Score? {
+        compatibilityScores[id].filter { runtimeName($0.key) != nil }.values
+            .max { ($0.score, $0.count) < ($1.score, $1.count) }
     }
 
     func compatibilityTasks(for game: Game) -> [CompatibilityTask] {

@@ -161,9 +161,9 @@ struct GameTile: View {
     let game: Game
     let scale: CGFloat
     /// The library grid, where almost every game is Game Pass and not installed:
-    /// marks only installed games, and leaves Game Pass to the filters.
+    /// shows the compatibility score, and leaves Game Pass and Installed to the filters.
     var library = false
-    var marksInstalled = true
+    var score: Double?
 
     var body: some View {
         let s = scale
@@ -190,16 +190,7 @@ struct GameTile: View {
             }
             .overlay(alignment: .topTrailing) {
                 if library {
-                    if game.installState == .installed && marksInstalled {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 13 * s, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 26 * s, height: 26 * s)
-                            .background(Theme.accent, in: Circle())
-                            .shadow(color: .black.opacity(0.4), radius: 4 * s, y: 1 * s)
-                            .padding(10 * s)
-                            .accessibilityLabel("Installed")
-                    }
+                    if let score { ScoreBadge(score: score, scale: s) }
                 } else if game.installState == .notInstalled {
                     Image(systemName: "icloud.and.arrow.down")
                         .font(.system(size: 16 * s, weight: .semibold))

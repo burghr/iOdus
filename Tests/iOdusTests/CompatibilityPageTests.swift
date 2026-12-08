@@ -37,6 +37,8 @@ final class CompatibilityPageTests: XCTestCase {
         XCTAssertEqual(StarsView.symbols(1.5), ["star.fill", "star.leadinghalf.filled", "star", "star", "star"])
         XCTAssertEqual(Set(StarsView.symbols(5)), ["star.fill"])
         XCTAssertEqual(Set(StarsView.symbols(nil)), ["star"])
+        XCTAssertEqual(Set([1.0, 2, 3, 4, 5].map { StarsView.color($0) }).count, 5, "Each step has its color")
+        XCTAssertEqual(StarsView.color(4.5), StarsView.color(4))
     }
 
     func testTheBestRuntimeIsFirstAndAnUnknownOneDoesNotShow() throws {
@@ -44,7 +46,7 @@ final class CompatibilityPageTests: XCTestCase {
         let current = model.runtime(for: game).id
         XCTAssertEqual(model.runtimeScores(for: game).map(\.id), [current], "The runtime in use shows without a report")
         XCTAssertNil(model.runtimeScores(for: game)[0].score)
-        XCTAssertNil(model.bestScore(for: game))
+        XCTAssertNil(model.bestScore(for: game.id))
 
         let other = try XCTUnwrap(RuntimeDownload.catalog.first { $0.id != current })
         model.compatibilityScores = try scores(game, """
@@ -52,7 +54,7 @@ final class CompatibilityPageTests: XCTestCase {
         """)
         XCTAssertEqual(model.runtimeScores(for: game).map(\.id), [other.id, current])
         XCTAssertEqual(model.runtimeScores(for: game).map(\.inUse), [false, true])
-        XCTAssertEqual(model.bestScore(for: game)?.score, 4, "The unknown runtime does not count")
+        XCTAssertEqual(model.bestScore(for: game.id)?.score, 4, "The unknown runtime does not count")
     }
 
     func testAGameWithoutARecipeHasThePageOnlyWithAScoreOrAfterAStart() throws {
