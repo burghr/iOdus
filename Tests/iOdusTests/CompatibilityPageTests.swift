@@ -39,6 +39,7 @@ final class CompatibilityPageTests: XCTestCase {
     func testALauncherGameHasAOneUntilPlayersReportIt() throws {
         let (model, demo) = model()
         var game = demo
+        model.cloudProducts = []
         XCTAssertNil(model.tileScore(for: game))
         game.noPackage = true
         game.launcher = "the launcher of the publisher"
@@ -47,6 +48,23 @@ final class CompatibilityPageTests: XCTestCase {
         XCTAssertEqual(model.tileScore(for: game)?.number, "1")
         XCTAssertEqual(model.tileScore(for: game)?.hint, "Does not run on a Mac\nThis game needs the EA app, which iOdus cannot run")
         XCTAssertNil(model.bestScore(for: game.id), "It is not a report")
+        model.compatibilityScores = try scores(game, #""\#(model.runtimes[0].id)":{"score":4,"count":1}"#)
+        XCTAssertEqual(model.tileScore(for: game)?.number, "4")
+    }
+
+    func testAGameWithoutAPackageHasAOneWhenItCannotStream() throws {
+        let (model, demo) = model()
+        var game = Game(id: demo.id, title: demo.title, publisher: "")
+        model.cloudProducts = ["9OTHERGAME01"]
+        XCTAssertNil(model.tileScore(for: game))
+        game.noPackage = true
+        XCTAssertEqual(model.tileScore(for: game)?.number, "1")
+        XCTAssertEqual(model.tileScore(for: game)?.hint, "Does not run on a Mac\nThe Store has no PC package that iOdus can install")
+        model.cloudProducts.insert(game.id)
+        XCTAssertNil(model.tileScore(for: game), "It can stream")
+        model.cloudProducts = []
+        XCTAssertNil(model.tileScore(for: game), "The cloud list is not known")
+        model.cloudProducts = ["9OTHERGAME01"]
         model.compatibilityScores = try scores(game, #""\#(model.runtimes[0].id)":{"score":4,"count":1}"#)
         XCTAssertEqual(model.tileScore(for: game)?.number, "4")
     }
