@@ -69,7 +69,7 @@ struct HomeView: View {
 
         return HStack(alignment: .bottom, spacing: gap) {
             ForEach(Array(model.recent.enumerated()), id: \.element.id) { i, game in
-                GameTile(game: game, scale: s, score: model.bestScore(for: game.id))
+                GameTile(game: game, scale: s, score: model.tileScore(for: game))
                     .frame(width: i == index ? big : small, height: i == index ? big : small)
                     .focusFrame(focusedRow && index == i, scale: s)
                     .onTapGesture { model.tapHome(row: 0, index: i) }

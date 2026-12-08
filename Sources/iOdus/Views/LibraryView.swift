@@ -95,7 +95,7 @@ struct LibraryView: View {
                           alignment: .leading, spacing: gap) {
                     ForEach(Array(list.enumerated()), id: \.element.id) { i, game in
                         GameTile(game: game, scale: s, library: true,
-                                 score: model.bestScore(for: game.id), unplayable: model.isUnplayable(game))
+                                 score: model.tileScore(for: game), unplayable: model.isUnplayable(game))
                             .frame(width: tile, height: tile)
                             .focusFrame(model.libraryIndex == i && model.libraryFocus == .grid, scale: s)
                             .onTapGesture { model.tapLibrary(i) }

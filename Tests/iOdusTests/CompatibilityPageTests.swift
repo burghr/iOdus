@@ -36,6 +36,21 @@ final class CompatibilityPageTests: XCTestCase {
         XCTAssertEqual(CompatibilityScores.request.cachePolicy, .reloadIgnoringLocalCacheData)
     }
 
+    func testALauncherGameHasAOneUntilPlayersReportIt() throws {
+        let (model, demo) = model()
+        var game = demo
+        XCTAssertNil(model.tileScore(for: game))
+        game.noPackage = true
+        game.launcher = "the launcher of the publisher"
+        XCTAssertNil(model.tileScore(for: game), "Not a known launcher")
+        game.launcher = "the EA app"
+        XCTAssertEqual(model.tileScore(for: game)?.number, "1")
+        XCTAssertEqual(model.tileScore(for: game)?.hint, "Does not run on a Mac\nThis game needs the EA app, which iOdus cannot run")
+        XCTAssertNil(model.bestScore(for: game.id), "It is not a report")
+        model.compatibilityScores = try scores(game, #""\#(model.runtimes[0].id)":{"score":4,"count":1}"#)
+        XCTAssertEqual(model.tileScore(for: game)?.number, "4")
+    }
+
     func testTheHoverHint() {
         XCTAssertEqual(CompatibilityScores.Score(score: 4, count: 1).hint,
                        "Mac compatibility: 4 of 5, Minor issues\nFrom 1 player report for the best runtime")

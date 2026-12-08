@@ -13,8 +13,8 @@ struct CatalogProduct {
     var bundledIds: Set<String> = []
     /// True when the packages are for Xbox consoles only, with no Windows PC package.
     var consoleOnly = false
-    /// The launcher of the publisher when the Store has no package for the game
-    /// (for example "the EA app"). Xodus cannot install these games.
+    /// The launcher of the publisher when the Store has no package for the game, or only a
+    /// starter (for example "the EA app"). Xodus cannot install these games.
     var launcher: String? = nil
     /// True when the Store has no package that iOdus can install.
     var noPackage = false
@@ -156,16 +156,31 @@ struct Catalog {
         return ids
     }
 
-    /// The launcher that installs a game with no Store package. Nil for a game with a
-    /// package, for a bundle, and for a product with no SKU data.
+    /// The launcher that installs a game with no Store package, or with only a starter for
+    /// the launcher. Nil for a game with a real package, for a bundle, and for a product
+    /// with no SKU data.
     static func launcher(_ product: [String: Any]) -> String? {
         let skus = (product["DisplaySkuAvailabilities"] as? [[String: Any]] ?? [])
             .compactMap { ($0["Sku"] as? [String: Any])?["Properties"] as? [String: Any] }
-        guard !skus.isEmpty, !skus.allSatisfy({ $0["IsBundle"] as? Bool == true }),
-              skus.allSatisfy({ ($0["Packages"] as? [Any] ?? []).isEmpty }) else { return nil }
+        guard !skus.isEmpty, !skus.allSatisfy({ $0["IsBundle"] as? Bool == true }) else { return nil }
         let family = (product["Properties"] as? [String: Any])?["PackageFamilyName"] as? String ?? ""
-        let publisher = family.split(separator: ".").first.map(String.init) ?? ""
-        return launchers[publisher] ?? "the launcher of the publisher"
+        let known = launchers[family.split(separator: ".").first.map(String.init) ?? ""]
+        if skus.allSatisfy({ ($0["Packages"] as? [Any] ?? []).isEmpty }) { return known ?? "the launcher of the publisher" }
+        let sizes = skus.flatMap(pcPackages).map { ($0["MaxDownloadSizeInBytes"] as? NSNumber)?.int64Value ?? .max }
+        return sizes.max().map { $0 < maxStarterBytes } == true ? known : nil
+    }
+
+    /// The starter packages (GameStub) have 10.6 MB. Only a publisher with a known launcher
+    /// counts, because a small game can have this size too.
+    static let maxStarterBytes: Int64 = 20_000_000
+
+    /// The packages that iOdus can install: MSIXVC for the Windows desktop.
+    private static func pcPackages(_ sku: [String: Any]) -> [[String: Any]] {
+        (sku["Packages"] as? [[String: Any]] ?? []).filter { package in
+            package["PackageFormat"] as? String == "MSIXVC"
+                && (package["PlatformDependencies"] as? [[String: Any]] ?? [])
+                    .contains { $0["PlatformName"] as? String == "Windows.Desktop" }
+        }
     }
 
     static let launchers = [
@@ -205,7 +220,8 @@ struct Catalog {
 
     /// True when the Store has no package that iOdus can install: only MSIXVC packages for
     /// the Windows desktop work. The PC package of an original Xbox or Xbox 360 game is only
-    /// a starter for Microsoft's emulator. False for a bundle, for a game that is not out
+    /// a starter for Microsoft's emulator, and some publishers have only a starter for their
+    /// launcher. False for a bundle, for a game that is not out
     /// yet, and for a product with no SKU data.
     static func noPackage(_ product: [String: Any]) -> Bool {
         let skus = (product["DisplaySkuAvailabilities"] as? [[String: Any]] ?? [])
@@ -213,12 +229,7 @@ struct Catalog {
         guard !skus.isEmpty, !skus.allSatisfy({ $0["IsBundle"] as? Bool == true }),
               (releaseDate(product) ?? .distantPast) <= Date() else { return false }
         let family = (product["Properties"] as? [String: Any])?["PackageFamilyName"] as? String ?? ""
-        if family.hasPrefix("Xbox360BackwardCompatibil.") { return true }
-        return !skus.flatMap { $0["Packages"] as? [[String: Any]] ?? [] }.contains { package in
-            package["PackageFormat"] as? String == "MSIXVC"
-                && (package["PlatformDependencies"] as? [[String: Any]] ?? [])
-                    .contains { $0["PlatformName"] as? String == "Windows.Desktop" }
-        }
+        return family.hasPrefix("Xbox360BackwardCompatibil.") || launcher(product) != nil || skus.flatMap(pcPackages).isEmpty
     }
 
     /// The release date of the first market. Nil when the Store has none. The Store also has

@@ -6,6 +6,7 @@ struct CompatibilityScores: Equatable {
     struct Score: Equatable, Decodable {
         var score: Double       // The median, 1 to 5
         var count: Int
+        var launcher: String?   // Not from a report: the game needs this launcher
 
         /// A score between two steps has the meaning of the lower one.
         var meaning: String { GameReport.scores.first { Double($0.score) <= score }?.meaning ?? "" }
@@ -17,7 +18,8 @@ struct CompatibilityScores: Equatable {
 
         /// The hover hint of the badge on a tile.
         var hint: String {
-            "Mac compatibility: \(number) of 5, \(meaning)\nFrom \(count == 1 ? "1 player report" : "\(count) player reports") for the best runtime"
+            if let launcher { return "Does not run on a Mac\nThis game needs \(launcher), which iOdus cannot run" }
+            return "Mac compatibility: \(number) of 5, \(meaning)\nFrom \(count == 1 ? "1 player report" : "\(count) player reports") for the best runtime"
         }
     }
 
@@ -112,6 +114,14 @@ extension AppModel {
     func bestScore(for id: Game.ID) -> CompatibilityScores.Score? {
         compatibilityScores[id].filter { runtimeName($0.key) != nil }.values
             .max { ($0.score, $0.count) < ($1.score, $1.count) }
+    }
+
+    /// The score for a tile. A game that needs a known publisher launcher has a 1 until
+    /// players report it. iOdus makes this 1 itself; it is not a report.
+    func tileScore(for game: Game) -> CompatibilityScores.Score? {
+        if let score = bestScore(for: game.id) { return score }
+        guard game.noPackage, let launcher = game.launcher, Catalog.launchers.values.contains(launcher) else { return nil }
+        return .init(score: 1, count: 0, launcher: launcher)
     }
 
     /// The score of a row of the Runtimes page. "Use the default" has the score of the default runtime.

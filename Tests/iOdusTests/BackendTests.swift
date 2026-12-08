@@ -142,6 +142,16 @@ final class CatalogTests: XCTestCase {
         XCTAssertEqual(product("Studio.Example_abc", packages: [])?.launcher, "the launcher of the publisher")
         XCTAssertNil(product("ElectronicArtsMobile.Example_abc", packages: [["PackageFormat": "MSIXVC"]])?.launcher)
         XCTAssertNil(product("Studio.Example_abc", packages: [], bundle: true)?.launcher)
+        func package(_ bytes: Int) -> [String: Any] {
+            ["PackageFormat": "MSIXVC", "MaxDownloadSizeInBytes": bytes, "PlatformDependencies": [["PlatformName": "Windows.Desktop"]]]
+        }
+        let starter = product("Ubisoft.Example_abc", packages: [package(10_612_736)])
+        XCTAssertEqual(starter?.launcher, "Ubisoft Connect")
+        XCTAssertEqual(starter?.noPackage, true)
+        let full = product("Ubisoft.Example_abc", packages: [package(10_612_736), package(40_000_000_000)])
+        XCTAssertNil(full?.launcher)
+        XCTAssertEqual(full?.noPackage, false)
+        XCTAssertNil(product("Studio.SmallGame_abc", packages: [package(10_612_736)])?.launcher, "A small game")
         XCTAssertNil(Catalog.parse(["ProductId": "9AAAAAAAAAAA", "ProductKind": "Game"])?.launcher)
     }
 
