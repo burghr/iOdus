@@ -96,6 +96,18 @@ final class CatalogTests: XCTestCase {
         XCTAssertEqual(product([])?.consoleOnly, false)
     }
 
+    func testAReleaseDateFarInTheFutureIsNoDate() throws {
+        func details(_ date: String) throws -> StoreDetails? {
+            try Catalog.details(from: JSONSerialization.data(withJSONObject: [
+                "Products": [["ProductId": "9AAAAAAAAAAA", "MarketProperties": [["OriginalReleaseDate": date]]]]]))
+        }
+        let placeholder = try XCTUnwrap(details("9998-12-30T00:00:00.0000000Z"))
+        XCTAssertFalse(placeholder.upcoming, "The Store has this date for games that are out")
+        XCTAssertNil(placeholder.releaseText)
+        let nextMonth = ISO8601DateFormatter().string(from: Date(timeIntervalSinceNow: 30 * 86400))
+        XCTAssertEqual(try details(nextMonth)?.upcoming, true)
+    }
+
     func testParseNamesTheLauncherOfAGameWithNoStorePackage() {
         func product(_ family: String, packages: [Any], bundle: Bool = false) -> CatalogProduct? {
             Catalog.parse(["ProductId": "9AAAAAAAAAAA", "ProductKind": "Game",

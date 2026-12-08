@@ -200,6 +200,20 @@ struct Catalog {
         return platforms.contains("Windows.Xbox") && !platforms.contains("Windows.Desktop")
     }
 
+    /// The release date of the first market. Nil when the Store has none. The Store also has
+    /// dates such as 9998-12-30 for games that are out, so a date after ten years is no date.
+    static func releaseDate(_ product: [String: Any]) -> Date? {
+        let market = (product["MarketProperties"] as? [[String: Any]])?.first
+        guard let raw = market?["OriginalReleaseDate"] as? String, raw.count >= 10 else { return nil }
+        let formatter = ISO8601DateFormatter()
+        var released = raw.count >= 19 ? formatter.date(from: raw.prefix(19) + "Z") : nil
+        if released == nil {
+            formatter.formatOptions = [.withFullDate]
+            released = formatter.date(from: String(raw.prefix(10)))
+        }
+        return released.flatMap { $0.timeIntervalSinceNow > 10 * 365 * 86400 ? nil : $0 }
+    }
+
     /// The Xbox title ID from `AlternateIds`, as a decimal string.
     static func titleId(_ product: [String: Any]) -> String? {
         let ids = product["AlternateIds"] as? [[String: Any]] ?? []
@@ -277,14 +291,7 @@ struct Catalog {
         details.genres = properties["Categories"] as? [String]
             ?? (properties["Category"] as? String).map { [$0] } ?? []
         // "2027-02-23T16:00:00.0000000Z": the time counts, it is the next day in some time zones.
-        if let raw = market["OriginalReleaseDate"] as? String, raw.count >= 10 {
-            let formatter = ISO8601DateFormatter()
-            details.released = raw.count >= 19 ? formatter.date(from: raw.prefix(19) + "Z") : nil
-            if details.released == nil {
-                formatter.formatOptions = [.withFullDate]
-                details.released = formatter.date(from: String(raw.prefix(10)))
-            }
-        }
+        details.released = releaseDate(product)
         details.ageRating = ageRating(market["ContentRatings"] as? [[String: Any]] ?? [])
         let allTime = (market["UsageData"] as? [[String: Any]] ?? []).first { $0["AggregateTimeSpan"] as? String == "AllTime" }
         if let count = allTime?["RatingCount"] as? Int, count > 0 {
