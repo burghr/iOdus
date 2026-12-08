@@ -29,6 +29,8 @@ struct CompatibilityScores: Equatable {
 
     static let schema = 1
     static let url = URL(string: "https://iodus-compat.burghrbytes.com/summary.json")!
+    /// Always asks the service: the response allows a copy for 30 minutes, which would hide new scores.
+    static var request: URLRequest { URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData) }
     static var cachedURL: URL { GameRuntime.support.appendingPathComponent("compat-scores.json") }
 
     var games: [String: [String: Score]] = [:]
@@ -77,7 +79,7 @@ extension AppModel {
            let stored = CompatibilityScores.parse(data) {
             compatibilityScores = stored
         }
-        guard let (data, response) = try? await URLSession.shared.data(from: CompatibilityScores.url),
+        guard let (data, response) = try? await URLSession.shared.data(for: CompatibilityScores.request),
               (response as? HTTPURLResponse)?.statusCode == 200, let fetched = CompatibilityScores.parse(data) else { return }
         try? FileManager.default.createDirectory(at: GameRuntime.support, withIntermediateDirectories: true)
         try? data.write(to: CompatibilityScores.cachedURL, options: .atomic)

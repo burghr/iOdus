@@ -32,6 +32,10 @@ final class CompatibilityPageTests: XCTestCase {
         XCTAssertNil(CompatibilityScores.parse(Data("<html>".utf8)))
     }
 
+    func testTheScoresDoNotComeFromTheURLCache() {
+        XCTAssertEqual(CompatibilityScores.request.cachePolicy, .reloadIgnoringLocalCacheData)
+    }
+
     func testTheHoverHint() {
         XCTAssertEqual(CompatibilityScores.Score(score: 4, count: 1).hint,
                        "Mac compatibility: 4 of 5, Minor issues\nFrom 1 player report for the best runtime")
