@@ -1,0 +1,171 @@
+import Foundation
+
+/// The scores that players gave each game, by product ID and runtime ID. The service
+/// (server/ in the repository) makes the file from the reports every 30 minutes.
+struct CompatibilityScores: Equatable {
+    struct Score: Equatable, Decodable {
+        var score: Double       // The median, 1 to 5
+        var count: Int
+
+        /// "4" or "4.5"
+        var text: String { score == score.rounded() ? "\(Int(score))" : String(format: "%.1f", score) }
+
+        /// A score between two steps has the meaning of the lower one.
+        var meaning: String { GameReport.scores.first { Double($0.score) <= score }?.meaning ?? "" }
+    }
+
+    private struct File: Decodable {
+        struct Entry: Decodable { var runtimes: [String: Score] }
+        var schema: Int
+        var games: [String: Entry]
+    }
+
+    static let schema = 1
+    static let url = URL(string: "https://iodus-compat.burghrbytes.com/summary.json")!
+    static var cachedURL: URL { GameRuntime.support.appendingPathComponent("compat-scores.json") }
+
+    var games: [String: [String: Score]] = [:]
+
+    subscript(id: Game.ID) -> [String: Score] { games[id.uppercased()] ?? [:] }
+
+    /// Nil for a file this app cannot use (bad JSON or a newer schema).
+    static func parse(_ data: Data) -> CompatibilityScores? {
+        guard let file = try? JSONDecoder().decode(File.self, from: data), file.schema <= schema else { return nil }
+        var result = CompatibilityScores()
+        for (id, entry) in file.games {
+            result.games[id.uppercased()] = entry.runtimes.filter { (1...5).contains($0.value.score) && $0.value.count > 0 }
+        }
+        return result
+    }
+}
+
+/// One runtime on the Compatibility page. `score` is nil when nobody sent a report.
+struct RuntimeScore: Equatable {
+    var id: String
+    var name: String
+    var score: CompatibilityScores.Score?
+    var inUse: Bool
+}
+
+/// What the player must do before the game runs well.
+enum CompatibilityTask: Hashable {
+    case downloadRuntime(id: String, name: String)
+    case chooseRuntime(id: String, name: String)
+    case antiCheat
+}
+
+/// The rows of the Compatibility page that can have the focus.
+enum CompatibilityRow: Hashable {
+    case task(CompatibilityTask)
+    case report
+    case changes(Int)       // Opens the page with the changes of iOdus; their number
+}
+
+extension AppModel {
+    /// The stored scores first, then the newest ones. Without internet, the scores stay as
+    /// they are. URLSession keeps the answer for 30 minutes (Cache-Control of the service).
+    func refreshCompatibilityScores() async {
+        guard !demo else { return }
+        if compatibilityScores.games.isEmpty, let data = try? Data(contentsOf: CompatibilityScores.cachedURL),
+           let stored = CompatibilityScores.parse(data) {
+            compatibilityScores = stored
+        }
+        guard let (data, response) = try? await URLSession.shared.data(from: CompatibilityScores.url),
+              (response as? HTTPURLResponse)?.statusCode == 200, let fetched = CompatibilityScores.parse(data) else { return }
+        try? FileManager.default.createDirectory(at: GameRuntime.support, withIntermediateDirectories: true)
+        try? data.write(to: CompatibilityScores.cachedURL, options: .atomic)
+        if compatibilityScores != fetched { compatibilityScores = fetched }
+    }
+
+    /// The name of a runtime that is installed or that iOdus offers, else nil.
+    private func runtimeName(_ id: String) -> String? {
+        runtimes.first { $0.id == id }?.name ?? RuntimeDownload.catalog.first { $0.id == id }?.name
+    }
+
+    /// The runtimes with a score, best first, and the runtime that the game uses now.
+    /// A report can name any runtime, so an unknown one does not show.
+    func runtimeScores(for game: Game) -> [RuntimeScore] {
+        let scores = compatibilityScores[game.id]
+        let current = runtime(for: game).id
+        return Set(scores.keys).union([current]).compactMap { id in
+            runtimeName(id).map { RuntimeScore(id: id, name: $0, score: scores[id], inUse: id == current) }
+        }
+        .sorted {
+            let (a, b) = ($0.score, $1.score)
+            if a?.score != b?.score { return (a?.score ?? 0) > (b?.score ?? 0) }
+            if a?.count != b?.count { return (a?.count ?? 0) > (b?.count ?? 0) }
+            return $0.name < $1.name
+        }
+    }
+
+    func compatibilityTasks(for game: Game) -> [CompatibilityTask] {
+        var tasks: [CompatibilityTask] = []
+        // A runtime that this macOS cannot run has no name here: the game page tells the player.
+        if let id = GameCompat.requiredRuntime(for: game.id), runtime(for: game).id != id, let name = runtimeName(id) {
+            tasks.append(runtimes.contains { $0.id == id } ? .chooseRuntime(id: id, name: name) : .downloadRuntime(id: id, name: name))
+        }
+        if usesEasyAntiCheat(game), gameOptions.options(game.id).withoutAntiCheat != true { tasks.append(.antiCheat) }
+        return tasks
+    }
+
+    func compatibilityRows(for game: Game) -> [CompatibilityRow] {
+        let changes = compatibilityReport(for: game).changeCount
+        return compatibilityTasks(for: game).map { .task($0) }
+            + (canReport(game) ? [.report] : [])
+            + (changes > 0 || GameCompat.recipe(game.id) != nil ? [.changes(changes)] : [])
+    }
+
+    /// The row with the focus. A finished task leaves the list, so the index can be too high.
+    func focusedCompatibilityRow(for game: Game) -> CompatibilityRow? {
+        let rows = compatibilityRows(for: game)
+        return rows.isEmpty ? nil : rows[min(compatibilityIndex, rows.count - 1)]
+    }
+
+    /// The Compatibility button of the game page: only when the page has something to show.
+    func hasCompatibilityPage(_ game: Game) -> Bool {
+        GameCompat.recipe(game.id) != nil || canReport(game) || !compatibilityScores[game.id].isEmpty
+    }
+
+    func openCompatibility(_ game: Game) {
+        compatibilityIndex = 0
+        stack.append(.compatibility(game.id))
+        Task { await refreshCompatibilityScores() }
+    }
+
+    func moveCompatibility(_ direction: Direction, game: Game) {
+        let last = max(0, compatibilityRows(for: game).count - 1)
+        switch direction {
+        case .up: compatibilityIndex = max(0, min(last, compatibilityIndex) - 1)
+        case .down: compatibilityIndex = min(last, compatibilityIndex + 1)
+        default: break
+        }
+    }
+
+    func confirmCompatibility(_ game: Game) {
+        switch focusedCompatibilityRow(for: game) {
+        case .task(.downloadRuntime(let id, _)), .task(.chooseRuntime(let id, _)):
+            openRuntimes(gameID: game.id)
+            // The page opens on the runtime in use: go to the one that the game needs.
+            for family in RuntimeFamily.allCases {
+                let index = runtimeRows(for: game.id, family: family).firstIndex {
+                    switch $0 {
+                    case .installed(let runtime): runtime.id == id
+                    case .available(let download): download.id == id
+                    default: false
+                    }
+                }
+                if let index { (runtimeFamily, runtimeIndex) = (family, index) }
+            }
+        case .task(.antiCheat):
+            gameSettingsCategory = .runtime
+            gameSettingsFocus = .rows
+            gameSettingsIndex = gameSettingsRows(game, in: .runtime).firstIndex(of: .antiCheat) ?? 0
+            stack.append(.gameSettings(game.id))
+        case .report: openReport(game)
+        case .changes:
+            changesIndex = 0
+            stack.append(.compatibilityChanges(game.id))
+        case nil: break
+        }
+    }
+}

@@ -90,23 +90,10 @@ struct GameReportDraft: Equatable {
     var sending = false
 }
 
-/// The rows of the Compatibility page.
-enum CompatibilityRow: Hashable {
-    case report
-    case section(Int)
-    case source
-}
-
 extension AppModel {
     /// Only for a game that the player started in iOdus, in a build that can send reports.
     func canReport(_ game: Game) -> Bool {
         reportService != nil && playHistory.lastPlayed[game.id] != nil
-    }
-
-    func compatibilityRows(for game: Game) -> [CompatibilityRow] {
-        (canReport(game) ? [.report] : [])
-            + compatibilityReport(for: game).sections.indices.map { .section($0) }
-            + (GameCompat.recipe(game.id) == nil ? [] : [.source])
     }
 
     /// Opens the report page. A report of the same game that was not sent stays.
@@ -184,7 +171,7 @@ extension AppModel {
             // The player can be on another page now.
             if reportDraft.gameID == game.id { reportDraft = GameReportDraft() }
             if screen == .reportGame(game.id) { stack.removeLast() }
-            showToast("Thank you. Your report for \(game.title) is sent.", seconds: 5)
+            showToast("Thank you. Your report for \(game.title) is sent. The scores change within one hour.", seconds: 6)
         } catch {
             if reportDraft.gameID == game.id { reportDraft.sending = false }
             showToast(error.localizedDescription, seconds: 8)

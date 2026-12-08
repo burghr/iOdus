@@ -37,7 +37,7 @@ final class GameReportTests: XCTestCase {
         let (model, game) = model(played: false)
         XCTAssertFalse(model.compatibilityRows(for: game).contains(.report))
         model.playHistory.record(game.id)
-        XCTAssertEqual(model.compatibilityRows(for: game).first, .report)
+        XCTAssertTrue(model.compatibilityRows(for: game).contains(.report))
         XCTAssertTrue(model.detailActions(for: game).contains(.compatibility))
         model.reportService = nil
         XCTAssertFalse(model.compatibilityRows(for: game).contains(.report))

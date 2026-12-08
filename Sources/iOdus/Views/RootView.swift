@@ -203,6 +203,8 @@ struct RootContent: View {
                         if let game = model.game(id) { GameSettingsView(game: game, scale: s) }
                     case .compatibility(let id):
                         if let game = model.game(id) { CompatibilityView(game: game, scale: s) }
+                    case .compatibilityChanges(let id):
+                        if let game = model.game(id) { CompatibilityChangesView(game: game, scale: s) }
                     case .reportGame(let id):
                         if let game = model.game(id) { ReportGameView(game: game, scale: s) }
                     }
@@ -405,10 +407,11 @@ struct RootContent: View {
             }
             return [.init(.a, action), .init(.b, "Back")]
         case .compatibility(let id):
-            let rows = model.game(id).map { model.compatibilityRows(for: $0) } ?? []
-            guard rows.indices.contains(model.compatibilityIndex) else { return [.init(.b, "Back")] }
-            if case .section = rows[model.compatibilityIndex] { return [.init(.b, "Back")] }
-            return [.init(.a, "Open"), .init(.b, "Back")]
+            let row = model.game(id).flatMap { model.focusedCompatibilityRow(for: $0) }
+            return row == nil ? [.init(.b, "Back")] : [.init(.a, "Open"), .init(.b, "Back")]
+        case .compatibilityChanges(let id):
+            let last = model.game(id).map { model.compatibilityReport(for: $0).sections.count } ?? 0
+            return model.changesIndex == last ? [.init(.a, "Open"), .init(.b, "Back")] : [.init(.b, "Back")]
         case .reportGame:
             let action = switch model.reportDraft.row {
             case .runtime: "Next runtime"

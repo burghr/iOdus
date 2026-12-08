@@ -1,0 +1,77 @@
+import XCTest
+@testable import iOdus
+
+@MainActor
+final class CompatibilityPageTests: XCTestCase {
+    private var recipes = GameRecipes()
+
+    override func setUp() async throws { recipes = GameRecipes.current }
+    override func tearDown() async throws { GameRecipes.current = recipes }
+
+    private func model() -> (AppModel, Game) {
+        let model = AppModel()
+        model.startDemo()
+        model.playHistory = PlayHistory(file: FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).json"))
+        return (model, model.games[0])
+    }
+
+    private func scores(_ game: Game, _ runtimes: String) throws -> CompatibilityScores {
+        try XCTUnwrap(CompatibilityScores.parse(Data("""
+        {"schema":1,"generatedAt":"2026-12-08T15:00:07.182Z","games":{"\(game.id.lowercased())":{"runtimes":{\(runtimes)}}}}
+        """.utf8)))
+    }
+
+    func testTheFileOfTheService() throws {
+        let (_, game) = model()
+        let parsed = try scores(game, """
+        "a":{"score":4.5,"count":2,"newestVersion":"0.1.20"},"b":{"score":9,"count":1,"newestVersion":"0.1.20"}
+        """)
+        XCTAssertEqual(parsed[game.id], ["a": .init(score: 4.5, count: 2)], "A score above 5 is dropped")
+        XCTAssertEqual(parsed[game.id]["a"]?.text, "4.5")
+        XCTAssertEqual(parsed[game.id]["a"]?.meaning, "Minor issues")
+        XCTAssertNil(CompatibilityScores.parse(Data(#"{"schema":2,"games":{}}"#.utf8)), "A newer schema")
+        XCTAssertNil(CompatibilityScores.parse(Data("<html>".utf8)))
+    }
+
+    func testTheBestRuntimeIsFirstAndAnUnknownOneDoesNotShow() throws {
+        let (model, game) = model()
+        let current = model.runtime(for: game).id
+        XCTAssertEqual(model.runtimeScores(for: game).map(\.id), [current], "The runtime in use shows without a report")
+        XCTAssertNil(model.runtimeScores(for: game)[0].score)
+
+        let other = try XCTUnwrap(RuntimeDownload.catalog.first { $0.id != current })
+        model.compatibilityScores = try scores(game, """
+        "\(current)":{"score":2,"count":9},"\(other.id)":{"score":4,"count":1},"not-a-runtime":{"score":5,"count":50}
+        """)
+        XCTAssertEqual(model.runtimeScores(for: game).map(\.id), [other.id, current])
+        XCTAssertEqual(model.runtimeScores(for: game).map(\.inUse), [false, true])
+    }
+
+    func testAGameWithoutARecipeHasThePageOnlyWithAScoreOrAfterAStart() throws {
+        let (model, game) = model()
+        XCTAssertFalse(model.detailActions(for: game).contains(.compatibility))
+        model.compatibilityScores = try scores(game, #""x":{"score":4,"count":1}"#)
+        XCTAssertTrue(model.detailActions(for: game).contains(.compatibility))
+        model.openCompatibility(game)
+        XCTAssertEqual(model.compatibilityRows(for: game), [])
+        model.move(.down); model.confirm()                  // No rows: nothing happens
+        XCTAssertEqual(model.screen, .compatibility(game.id))
+        model.playHistory.record(game.id)
+        XCTAssertEqual(model.compatibilityRows(for: game), [.report])
+    }
+
+    func testAMissingRuntimeIsATaskThatOpensItsRow() throws {
+        let (model, game) = model()
+        let needed = try XCTUnwrap(RuntimeDownload.catalog.first { $0.id != model.runtime(for: game).id })
+        GameRecipes.current.recipes[game.id.uppercased()] = .init(runtime: needed.id, why: "Test")
+        XCTAssertEqual(model.compatibilityRows(for: game),
+                       [.task(.downloadRuntime(id: needed.id, name: needed.name)), .changes(1)])
+        model.openCompatibility(game)
+        model.move(.down); model.move(.down)
+        model.confirm()
+        XCTAssertEqual(model.screen, .compatibilityChanges(game.id))
+        XCTAssertEqual(model.compatibilityReport(for: game).sections.map(\.title), ["Changes", "Why", "Technical details"])
+        model.back(); model.move(.up); model.confirm()
+        XCTAssertEqual(model.screen, .runtimes(game.id))
+    }
+}

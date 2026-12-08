@@ -1,8 +1,8 @@
 import AppKit
 import Foundation
 
-/// The Compatibility page of a game, in words: the game's recipe, what iOdus
-/// does by itself for the game, and the player's settings for it.
+/// What iOdus changes for a game, in words: the game's recipe, and what iOdus does by
+/// itself. The second page of Compatibility shows it.
 struct CompatibilityReport: Equatable {
     struct Line: Hashable {
         var symbol: String
@@ -18,6 +18,9 @@ struct CompatibilityReport: Equatable {
     }
 
     var sections: [Section] = []
+
+    /// The number of changes. The reason and the technical details are text, not lines.
+    var changeCount: Int { sections.reduce(0) { $0 + $1.lines.count } }
 
     /// The environment variables of a recipe, as sentences. The GPU variables are one line.
     static func describe(environment: [String: String]) -> [Line] {
@@ -72,10 +75,8 @@ extension AppModel {
         let runtime = runtime(for: game)
         let options = gameOptions.options(game.id)
 
-        if let note = recipe?.note { report.sections.append(.init(title: "Notes", text: note)) }
-
+        var lines: [CompatibilityReport.Line] = []
         if let recipe {
-            var lines: [CompatibilityReport.Line] = []
             if let id = recipe.runtime {
                 let name = runtimes.first { $0.id == id }?.displayName
                     ?? RuntimeDownload.catalog.first { $0.id == id }?.name ?? id
@@ -102,41 +103,29 @@ extension AppModel {
                                    value: WineMono.isInstalled(in: runtime.root) ? "Installed" : "At the next start"))
             }
             lines += CompatibilityReport.describe(environment: recipe.environment)
-            if !lines.isEmpty { report.sections.append(.init(title: "What the recipe does", lines: lines)) }
         }
 
         // What iOdus finds in the game files, for every game.
-        var automatic: [CompatibilityReport.Line] = []
         if let path = downloads.installs[game.id]?.path {
             let folder = URL(fileURLWithPath: path)
             if let config = GameConfig.executable(in: folder) {
                 // The game starts this executable; with Easy Anti-Cheat, the real one behind the launcher.
                 let target = GameConfig.easyAntiCheatTarget(in: folder, exe: config)
                 let exe = target ?? config
-                if target != nil {
-                    let on = options.withoutAntiCheat == true
-                    automatic.append(.init(symbol: "shield.slash",
-                                           title: on ? "Starts the game without Easy Anti-Cheat" : "Easy Anti-Cheat does not run on a Mac",
-                                           detail: on ? "You turned this on in the game settings, so the game starts in its offline mode. \(GameConfig.antiCheatWarning)"
-                                                      : "To play offline, turn on \"Play without Easy Anti-Cheat\" in the game settings. \(GameConfig.antiCheatWarning)",
-                                           value: on ? "On" : "Off"))
+                // While the option is off, the main page shows it as a task.
+                if target != nil, options.withoutAntiCheat == true {
+                    lines.append(.init(symbol: "shield.slash", title: "Starts the game without Easy Anti-Cheat",
+                                       detail: "You turned this on in the game settings, so the game starts in its offline mode. \(GameConfig.antiCheatWarning)"))
                 }
                 let exeFolder = exe.split(whereSeparator: { $0 == "\\" || $0 == "/" }).dropLast()
                     .reduce(folder) { $0.appendingPathComponent(String($1)) }
                 if FileManager.default.fileExists(atPath: exeFolder.appendingPathComponent("xgameruntime.dll").path) {
-                    automatic.append(.init(symbol: "arrow.triangle.swap", title: "Uses the Xbox game runtime of iOdus",
-                                           detail: "The game ships its own copy, and that copy does not run in Wine."))
+                    lines.append(.init(symbol: "arrow.triangle.swap", title: "Uses the Xbox game runtime of iOdus",
+                                       detail: "The game ships its own copy, and that copy does not run in Wine."))
                 }
             }
         }
-        if !automatic.isEmpty {
-            report.sections.append(.init(title: "What iOdus does by itself", lines: automatic))
-        }
-
-        var settings: [CompatibilityReport.Line] = []
-        settings.append(.init(symbol: "rectangle.on.rectangle", title: "Retina resolution",
-                              value: options.retina ? "On" : "Off"))
-        report.sections.append(.init(title: "Your settings for this game", lines: settings))
+        if !lines.isEmpty { report.sections.append(.init(title: "Changes", lines: lines)) }
 
         if let why = recipe?.why { report.sections.append(.init(title: "Why", text: why)) }
 

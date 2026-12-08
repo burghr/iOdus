@@ -17,7 +17,8 @@ enum Screen: Hashable {
     case saveBackups(Game.ID)
     case runtimes(Game.ID?)         // nil: the default runtime (Settings)
     case gameSettings(Game.ID)      // The runtime, Retina mode, and overlay of one game
-    case compatibility(Game.ID)     // The recipe of one game, in words
+    case compatibility(Game.ID)     // How well one game runs, and what the player must do
+    case compatibilityChanges(Game.ID) // What iOdus changes for the game, in words
     case reportGame(Game.ID)        // The player's report: how well the game runs
     case gameFolders                // The folders for game installs (Settings)
 }
@@ -256,6 +257,9 @@ final class AppModel: ObservableObject {
     @Published var gameSettingsIndex = 0      // The row in the current category
     /// The focused row of the Compatibility page (compatibilityRows).
     @Published var compatibilityIndex = 0
+    @Published var compatibilityScores = CompatibilityScores()
+    /// The focused section of the page with the changes; the last row opens the recipe file.
+    @Published var changesIndex = 0
     @Published var reportDraft = GameReportDraft()
     /// Nil: this build cannot send reports. Tests and demo mode replace it.
     var reportService = GameReportService.standard
@@ -572,6 +576,7 @@ final class AppModel: ObservableObject {
         self.cli = cli
         Task { await loadCloudGames() }
         Task { await GameRecipes.refresh() }
+        Task { await refreshCompatibilityScores() }
         downloads.cli = cli
         downloads.removeOldMoves()
         launcher.cli = cli
@@ -1215,10 +1220,13 @@ final class AppModel: ObservableObject {
         case .gameSettings: moveGameSettings(direction)
         case .compatibility(let id):
             guard let game = game(id) else { return }
-            let last = compatibilityRows(for: game).count - 1
+            moveCompatibility(direction, game: game)
+        case .compatibilityChanges(let id):
+            guard let game = game(id) else { return }
+            let last = compatibilityReport(for: game).sections.count - (GameCompat.recipe(id) == nil ? 1 : 0)
             switch direction {
-            case .up: compatibilityIndex = max(0, compatibilityIndex - 1)
-            case .down: compatibilityIndex = min(last, compatibilityIndex + 1)
+            case .up: changesIndex = max(0, changesIndex - 1)
+            case .down: changesIndex = min(max(0, last), changesIndex + 1)
             default: break
             }
         case .reportGame: moveReport(direction)
@@ -1362,14 +1370,11 @@ final class AppModel: ObservableObject {
             }
             chooseGameSetting(row, game: game)
         case .compatibility(let id):
-            guard let game = game(id) else { return }
-            let rows = compatibilityRows(for: game)
-            guard rows.indices.contains(compatibilityIndex) else { return }
-            switch rows[compatibilityIndex] {
-            case .report: openReport(game)
-            case .section: break
-            case .source: if let url = recipeSourceURL { NSWorkspace.shared.open(url) }
-            }
+            if let game = game(id) { confirmCompatibility(game) }
+        case .compatibilityChanges(let id):
+            guard let game = game(id), changesIndex == compatibilityReport(for: game).sections.count,
+                  let url = recipeSourceURL else { return }
+            NSWorkspace.shared.open(url)
         case .reportGame(let id):
             if let game = game(id) { confirmReport(game) }
         }
@@ -1612,8 +1617,7 @@ final class AppModel: ObservableObject {
             gameSettingsIndex = 0
             stack.append(.gameSettings(game.id))
         case .compatibility:
-            compatibilityIndex = 0
-            stack.append(.compatibility(game.id))
+            openCompatibility(game)
         case .uninstall:
             requestUninstall(game)
         }
@@ -1670,7 +1674,7 @@ final class AppModel: ObservableObject {
         if isCloudGame(game) { actions.append(.stream) }
         actions.append(.achievements)
         if game.installState == .installed { actions.append(.gameSettings) }
-        if GameCompat.recipe(game.id) != nil || canReport(game) { actions.append(.compatibility) }
+        if hasCompatibilityPage(game) { actions.append(.compatibility) }
         if hasSaveBackups(game) { actions.append(.saves) }
         return actions
     }
@@ -1972,7 +1976,7 @@ final class AppModel: ObservableObject {
 enum DetailAction: Int, CaseIterable {
     case primary, achievements, stream
     case gameSettings   // Only for an installed game
-    case compatibility  // Only for a game with a recipe, or that the player can report
+    case compatibility  // Only for a game with a recipe or a score, or that the player can report
     case uninstall      // Only for an installed game
     case saves          // Only when the title has save backups; always the last button
 
