@@ -246,6 +246,17 @@ enum Snapshot {
             }
             model.gameSettingsCategory = .graphics
             model.gameSettingsFocus = .rows
+        case "compatibility", "report":
+            let game = model.games[0]
+            model.playHistory = PlayHistory(file: FileManager.default.temporaryDirectory
+                .appendingPathComponent("iodus-snapshot-played-\(UUID().uuidString).json"))
+            model.playHistory.record(game.id)
+            model.stack = [.home, .detail(game.id), .compatibility(game.id)]
+            if screen == "report" {
+                model.openReport(game)
+                model.reportDraft.score = 4
+                model.reportDraft.notes = "Runs at 60 FPS. The intro video is black."
+            }
         case "runtimes", "runtimesgame":
             let sample = RuntimeManifest(id: "crossover-26.3", name: "CrossOver 26.3 Wine", wineVersion: "11.0",
                                          wine: "bin/wine", wineserver: "bin/wineserver", libraries: "lib",

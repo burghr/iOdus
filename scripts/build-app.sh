@@ -10,6 +10,8 @@
 #   BACKEND     the signed xodus-cli   (default ~/projects/iodus-xodus/target/release/xodus-cli)
 #   LOCK        backend source lock    (default ~/projects/iodus-xodus/nexus/backend-source.lock.json)
 #   COMPONENTS  runtime DLL folder     (default ~/projects/iodus-runtime-build/components)
+#   IODUS_REPORT_KEY  key of the compatibility service (default: the keychain item
+#                     iodus-report-key). Without a key, the app cannot send reports.
 set -eu
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -22,6 +24,11 @@ LOCK=${LOCK:-$HOME/projects/iodus-xodus/nexus/backend-source.lock.json}
 COMPONENTS=${COMPONENTS:-$HOME/projects/iodus-runtime-build/components}
 . "$ROOT/scripts/signing.sh"
 NOTARY_PROFILE=${NOTARY_PROFILE:-iodus-notary}
+REPORT_KEY=${IODUS_REPORT_KEY:-$(security find-generic-password -s iodus-report-key -w 2>/dev/null || true)}
+case "$REPORT_KEY" in
+  "") echo "No report key: this build cannot send compatibility reports." ;;
+  *[!A-Za-z0-9-]*) echo "The report key can have only letters, digits, and '-'." >&2; exit 1 ;;
+esac
 APP="$ROOT/build/iOdus.app"
 DLLS="xgameruntime.dll windows.web.dll twinapi.appcore.dll iodus_wintypes.dll api-ms-win-core-psm-appnotify-l1-1-0.dll api-ms-win-core-debug-minidump-l1-1-0.dll d3d11.dll winhttp.dll"
 
@@ -100,6 +107,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.games</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>IOdusReportKey</key><string>$REPORT_KEY</string>
   <key>NSHumanReadableCopyright</key><string>iOdus. Not affiliated with Microsoft or Xbox.</string>
 </dict>
 </plist>

@@ -203,6 +203,8 @@ struct RootContent: View {
                         if let game = model.game(id) { GameSettingsView(game: game, scale: s) }
                     case .compatibility(let id):
                         if let game = model.game(id) { CompatibilityView(game: game, scale: s) }
+                    case .reportGame(let id):
+                        if let game = model.game(id) { ReportGameView(game: game, scale: s) }
                     }
                 } else {
                     AccountView(scale: s)
@@ -403,8 +405,17 @@ struct RootContent: View {
             }
             return [.init(.a, action), .init(.b, "Back")]
         case .compatibility(let id):
-            let last = model.game(id).map { model.compatibilityReport(for: $0).sections.count } ?? 0
-            return model.compatibilityIndex == last ? [.init(.a, "Open"), .init(.b, "Back")] : [.init(.b, "Back")]
+            let rows = model.game(id).map { model.compatibilityRows(for: $0) } ?? []
+            guard rows.indices.contains(model.compatibilityIndex) else { return [.init(.b, "Back")] }
+            if case .section = rows[model.compatibilityIndex] { return [.init(.b, "Back")] }
+            return [.init(.a, "Open"), .init(.b, "Back")]
+        case .reportGame:
+            let action = switch model.reportDraft.row {
+            case .runtime: "Next runtime"
+            case .score, .notes: "Next"
+            case .send: "Send"
+            }
+            return [.init(.a, action), .init(.b, "Back")]
         }
     }
 }

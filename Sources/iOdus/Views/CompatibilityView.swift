@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The Compatibility page of a game: its recipe and what iOdus does for it, in words.
+/// The Compatibility page of a game: the player's report, its recipe, and what iOdus does for it, in words.
 struct CompatibilityView: View {
     @EnvironmentObject private var model: AppModel
     let game: Game
@@ -9,7 +9,7 @@ struct CompatibilityView: View {
     var body: some View {
         let s = scale
         let report = model.compatibilityReport(for: game)
-        let sourceRow = report.sections.count
+        let rows = model.compatibilityRows(for: game)
         VStack(alignment: .leading, spacing: 10 * s) {
             HStack(alignment: .firstTextBaseline, spacing: 20 * s) {
                 Text("Compatibility")
@@ -18,28 +18,25 @@ struct CompatibilityView: View {
                     .font(.system(size: 20 * s))
                     .foregroundStyle(Theme.textSecondary)
             }
-            Text("What iOdus changes so that this game runs on a Mac. The recipe comes from the iOdus repository.")
+            Text(GameCompat.recipe(game.id) == nil
+                 ? "This game has no recipe. iOdus starts it with the standard settings."
+                 : "What iOdus changes so that this game runs on a Mac. The recipe comes from the iOdus repository.")
                 .font(.system(size: 18 * s))
                 .foregroundStyle(Theme.textSecondary)
                 .padding(.bottom, 6 * s)
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 14 * s) {
-                    ForEach(Array(report.sections.enumerated()), id: \.offset) { index, section in
-                        sectionView(section, s)
+                    ForEach(Array(rows.enumerated()), id: \.element) { index, row in
+                        rowView(row, report, s)
                             .focusFrame(model.compatibilityIndex == index, scale: s)
                             .id(index)
                             .contentShape(Rectangle())
-                            .onTapGesture { model.compatibilityIndex = index }
+                            .onTapGesture {
+                                model.compatibilityIndex = index
+                                model.confirm()
+                            }
                     }
-                    sourceRowView(s)
-                        .focusFrame(model.compatibilityIndex == sourceRow, scale: s)
-                        .id(sourceRow)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            model.compatibilityIndex = sourceRow
-                            model.confirm()
-                        }
                 }
                 // Room for the focus frame, which draws outside a section.
                 .padding(.horizontal, 44 * s)
@@ -104,16 +101,29 @@ struct CompatibilityView: View {
         .background(Theme.tile.opacity(0.9))
     }
 
-    private func sourceRowView(_ s: CGFloat) -> some View {
+    @ViewBuilder
+    private func rowView(_ row: CompatibilityRow, _ report: CompatibilityReport, _ s: CGFloat) -> some View {
+        switch row {
+        case .report:
+            actionRow("star.bubble", "Report how it runs", "Give this game a score from 1 to 5, to help other players.", s)
+        case .section(let index):
+            if report.sections.indices.contains(index) { sectionView(report.sections[index], s) }
+        case .source:
+            actionRow("arrow.up.right.square", "Open the recipe file on GitHub",
+                      "compat/games.json: every recipe, with the reason for each change.", s)
+        }
+    }
+
+    private func actionRow(_ symbol: String, _ title: String, _ detail: String, _ s: CGFloat) -> some View {
         HStack(spacing: 20 * s) {
-            Image(systemName: "arrow.up.right.square")
+            Image(systemName: symbol)
                 .font(.system(size: 24 * s))
                 .frame(width: 40 * s)
                 .foregroundStyle(Theme.textSecondary)
             VStack(alignment: .leading, spacing: 4 * s) {
-                Text("Open the recipe file on GitHub")
+                Text(title)
                     .font(.system(size: 21 * s, weight: .semibold))
-                Text("compat/games.json: every recipe, with the reason for each change.")
+                Text(detail)
                     .font(.system(size: 17 * s))
                     .foregroundStyle(Theme.textSecondary)
             }

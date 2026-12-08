@@ -18,6 +18,7 @@ enum Screen: Hashable {
     case runtimes(Game.ID?)         // nil: the default runtime (Settings)
     case gameSettings(Game.ID)      // The runtime, Retina mode, and overlay of one game
     case compatibility(Game.ID)     // The recipe of one game, in words
+    case reportGame(Game.ID)        // The player's report: how well the game runs
     case gameFolders                // The folders for game installs (Settings)
 }
 
@@ -253,8 +254,11 @@ final class AppModel: ObservableObject {
     @Published var gameSettingsCategory: GameSettingsCategory = .runtime
     @Published var gameSettingsFocus: SettingsFocus = .categories
     @Published var gameSettingsIndex = 0      // The row in the current category
-    /// The focused section of the Compatibility page; the last row opens the recipe file.
+    /// The focused row of the Compatibility page (compatibilityRows).
     @Published var compatibilityIndex = 0
+    @Published var reportDraft = GameReportDraft()
+    /// Nil: this build cannot send reports. Tests and demo mode replace it.
+    var reportService = GameReportService.standard
     let updateChecker = UpdateChecker()
     @Published var appUpdate: AppUpdateState = .idle
     var updateTimer: Timer?
@@ -405,6 +409,7 @@ final class AppModel: ObservableObject {
         case .library: return libraryFocus == .search
         case .store: return storeFocus == .search
         case .conversation: return true
+        case .reportGame: return reportDraft.row == .notes
         default: return false
         }
     }
@@ -413,6 +418,10 @@ final class AppModel: ObservableObject {
         guard isTyping, stream == nil else { return }
         if case .conversation = screen {
             if chatDraft.count + text.count <= Self.maxMessageLength { chatDraft += text }
+            return
+        }
+        if case .reportGame = screen {
+            typeReportNotes(text)
             return
         }
         if screen == .store {
@@ -429,6 +438,10 @@ final class AppModel: ObservableObject {
         if isTyping {
             if case .conversation = screen {
                 if !chatDraft.isEmpty { chatDraft.removeLast() }
+                return
+            }
+            if case .reportGame = screen {
+                if !reportDraft.notes.isEmpty, !reportDraft.sending { reportDraft.notes.removeLast() }
                 return
             }
             if screen == .store {
@@ -516,6 +529,9 @@ final class AppModel: ObservableObject {
 
     func startDemo() {
         demo = true
+        // Demo mode and tests never send a report.
+        reportService = GameReportService(key: "demo", load: { _ in throw GameReportError("Demo mode cannot send reports.") })
+        reportService?.installIDFile = FileManager.default.temporaryDirectory.appendingPathComponent("iodus-demo-report-id")
         // Demo mode and tests never read the real Runtimes folder.
         runtimes = [.standard]
         games = MockLibrary.games
@@ -1199,12 +1215,13 @@ final class AppModel: ObservableObject {
         case .gameSettings: moveGameSettings(direction)
         case .compatibility(let id):
             guard let game = game(id) else { return }
-            let last = compatibilityReport(for: game).sections.count
+            let last = compatibilityRows(for: game).count - 1
             switch direction {
             case .up: compatibilityIndex = max(0, compatibilityIndex - 1)
             case .down: compatibilityIndex = min(last, compatibilityIndex + 1)
             default: break
             }
+        case .reportGame: moveReport(direction)
         }
     }
 
@@ -1345,9 +1362,16 @@ final class AppModel: ObservableObject {
             }
             chooseGameSetting(row, game: game)
         case .compatibility(let id):
-            guard let game = game(id), compatibilityIndex == compatibilityReport(for: game).sections.count,
-                  let url = recipeSourceURL else { return }
-            NSWorkspace.shared.open(url)
+            guard let game = game(id) else { return }
+            let rows = compatibilityRows(for: game)
+            guard rows.indices.contains(compatibilityIndex) else { return }
+            switch rows[compatibilityIndex] {
+            case .report: openReport(game)
+            case .section: break
+            case .source: if let url = recipeSourceURL { NSWorkspace.shared.open(url) }
+            }
+        case .reportGame(let id):
+            if let game = game(id) { confirmReport(game) }
         }
     }
 
@@ -1371,8 +1395,12 @@ final class AppModel: ObservableObject {
             return
         }
         // In a search box, B or Escape first clears the text, then leaves the box.
-        // A conversation keeps its draft and goes back at once.
+        // A conversation and a report keep their draft and go back at once.
         if isTyping, case .conversation = screen {
+            stack.removeLast()
+            return
+        }
+        if isTyping, case .reportGame = screen {
             stack.removeLast()
             return
         }
@@ -1642,7 +1670,7 @@ final class AppModel: ObservableObject {
         if isCloudGame(game) { actions.append(.stream) }
         actions.append(.achievements)
         if game.installState == .installed { actions.append(.gameSettings) }
-        if GameCompat.recipe(game.id) != nil { actions.append(.compatibility) }
+        if GameCompat.recipe(game.id) != nil || canReport(game) { actions.append(.compatibility) }
         if hasSaveBackups(game) { actions.append(.saves) }
         return actions
     }
@@ -1944,7 +1972,7 @@ final class AppModel: ObservableObject {
 enum DetailAction: Int, CaseIterable {
     case primary, achievements, stream
     case gameSettings   // Only for an installed game
-    case compatibility  // Only for a game with a recipe
+    case compatibility  // Only for a game with a recipe, or that the player can report
     case uninstall      // Only for an installed game
     case saves          // Only when the title has save backups; always the last button
 
