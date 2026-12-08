@@ -673,7 +673,7 @@ final class AppModel: ObservableObject {
                 return Game(id: id, title: product.title, publisher: product.publisher ?? "",
                             tileArt: product.tileArt, heroArt: product.heroArt, access: access,
                             installState: downloads.installState(for: id), titleId: product.titleId,
-                            launcher: product.launcher)
+                            launcher: product.launcher, noPackage: product.noPackage)
             }
             .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
             addOns = AddOnRules.byGame(access: access, products: products)
@@ -1716,9 +1716,9 @@ final class AppModel: ObservableObject {
     /// The buttons of the game page. A cloud game has an arrow next to Play or Install, with
     /// Stream in its menu. Without Play and Install, Stream is a button.
     func detailActions(for game: Game) -> [DetailAction] {
-        // A game that only a publisher launcher can install, or that is not out yet, has no Install button.
+        // A game without a package that iOdus can install, or that is not out yet, has no Install button.
         let noInstall = game.installState == .notInstalled
-            && (game.launcher != nil || storeDetails[game.id]?.upcoming == true)
+            && (game.launcher != nil || game.noPackage || storeDetails[game.id]?.upcoming == true)
         var actions: [DetailAction] = noInstall ? [] : [.primary]
         if isCloudGame(game) { actions.append(noInstall ? .stream : .playMenu) }
         actions.append(.achievements)

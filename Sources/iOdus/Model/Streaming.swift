@@ -12,6 +12,12 @@ extension AppModel {
         streamProductID(game) != nil
     }
 
+    /// True for a tile that is gray: iOdus can neither install nor stream the game.
+    /// Without the cloud list, iOdus does not know this, so no tile is gray.
+    func isUnplayable(_ game: Game) -> Bool {
+        game.noPackage && game.installState == .notInstalled && !cloudProducts.isEmpty && !isCloudGame(game)
+    }
+
     /// The product ID for the web player: the game itself, or the edition in
     /// the cloud list that contains it.
     func streamProductID(_ game: Game) -> String? {

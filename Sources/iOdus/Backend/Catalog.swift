@@ -16,6 +16,8 @@ struct CatalogProduct {
     /// The launcher of the publisher when the Store has no package for the game
     /// (for example "the EA app"). Xodus cannot install these games.
     var launcher: String? = nil
+    /// True when the Store has no package that iOdus can install.
+    var noPackage = false
     /// The games that this add-on (DLC) is for: the "addOnParent" products. Empty for a game.
     var addOnParents: Set<String> = []
 }
@@ -138,6 +140,7 @@ struct Catalog {
             bundledIds: bundledIds(product),
             consoleOnly: consoleOnly(product),
             launcher: launcher(product),
+            noPackage: noPackage(product),
             addOnParents: addOnParents(product))
     }
 
@@ -198,6 +201,24 @@ struct Catalog {
             }
         }
         return platforms.contains("Windows.Xbox") && !platforms.contains("Windows.Desktop")
+    }
+
+    /// True when the Store has no package that iOdus can install: only MSIXVC packages for
+    /// the Windows desktop work. The PC package of an original Xbox or Xbox 360 game is only
+    /// a starter for Microsoft's emulator. False for a bundle, for a game that is not out
+    /// yet, and for a product with no SKU data.
+    static func noPackage(_ product: [String: Any]) -> Bool {
+        let skus = (product["DisplaySkuAvailabilities"] as? [[String: Any]] ?? [])
+            .compactMap { ($0["Sku"] as? [String: Any])?["Properties"] as? [String: Any] }
+        guard !skus.isEmpty, !skus.allSatisfy({ $0["IsBundle"] as? Bool == true }),
+              (releaseDate(product) ?? .distantPast) <= Date() else { return false }
+        let family = (product["Properties"] as? [String: Any])?["PackageFamilyName"] as? String ?? ""
+        if family.hasPrefix("Xbox360BackwardCompatibil.") { return true }
+        return !skus.flatMap { $0["Packages"] as? [[String: Any]] ?? [] }.contains { package in
+            package["PackageFormat"] as? String == "MSIXVC"
+                && (package["PlatformDependencies"] as? [[String: Any]] ?? [])
+                    .contains { $0["PlatformName"] as? String == "Windows.Desktop" }
+        }
     }
 
     /// The release date of the first market. Nil when the Store has none. The Store also has

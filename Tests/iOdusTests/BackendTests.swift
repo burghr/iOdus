@@ -108,6 +108,29 @@ final class CatalogTests: XCTestCase {
         XCTAssertEqual(try details(nextMonth)?.upcoming, true)
     }
 
+    func testParseFindsGamesWithoutAPackageThatIOdusCanInstall() {
+        func noPackage(_ packages: [(format: String, platform: String)], family: String = "Studio.Game_x",
+                       bundle: Bool = false, released: String = "2020-01-01T00:00:00.0000000Z") -> Bool? {
+            Catalog.parse(["ProductId": "9AAAAAAAAAAA", "ProductKind": "Game", "Properties": ["PackageFamilyName": family],
+                           "MarketProperties": [["OriginalReleaseDate": released]],
+                           "DisplaySkuAvailabilities": [["Sku": ["Properties": [
+                               "IsBundle": bundle,
+                               "Packages": packages.map { ["PackageFormat": $0.format, "PlatformDependencies": [["PlatformName": $0.platform]]] },
+                           ] as [String: Any]]]]])?.noPackage
+        }
+        let pc = (format: "MSIXVC", platform: "Windows.Desktop"), console = (format: "XVC", platform: "Windows.Xbox")
+        XCTAssertEqual(noPackage([console, pc]), false)
+        XCTAssertEqual(noPackage([]), true, "A launcher game")
+        XCTAssertEqual(noPackage([console]), true)
+        XCTAssertEqual(noPackage([("EAppx", "Windows.Desktop")]), true, "The old Store format")
+        XCTAssertEqual(noPackage([console, pc], family: "Xbox360BackwardCompatibil.Game_x"), true, "Only a starter for the emulator")
+        XCTAssertEqual(noPackage([], bundle: true), false)
+        let nextMonth = ISO8601DateFormatter().string(from: Date(timeIntervalSinceNow: 30 * 86400))
+        XCTAssertEqual(noPackage([], released: nextMonth), false, "Not out yet")
+        XCTAssertEqual(noPackage([], released: "9998-12-30T00:00:00.0000000Z"), true, "Not a real date")
+        XCTAssertEqual(Catalog.parse(["ProductId": "9AAAAAAAAAAA"])?.noPackage, false, "No SKU data")
+    }
+
     func testParseNamesTheLauncherOfAGameWithNoStorePackage() {
         func product(_ family: String, packages: [Any], bundle: Bool = false) -> CatalogProduct? {
             Catalog.parse(["ProductId": "9AAAAAAAAAAA", "ProductKind": "Game",

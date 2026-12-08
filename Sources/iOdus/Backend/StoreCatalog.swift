@@ -9,6 +9,7 @@ struct StoreItem: Identifiable, Equatable {
     var tileArt: URL?
     var heroArt: URL?
     var gamePass = false
+    var noPackage = false       // The Store has no package that iOdus can install
 }
 
 struct StoreRow: Identifiable, Equatable {
@@ -196,7 +197,7 @@ struct StoreCatalog {
             return StoreItem(id: entry.id, title: product.title, publisher: product.publisher ?? "",
                              price: gamePass ? "Included" : entry.price,
                              tileArt: product.tileArt, heroArt: product.heroArt,
-                             gamePass: gamePass || entry.price == "Included")
+                             gamePass: gamePass || entry.price == "Included", noPackage: product.noPackage)
         }
     }
 

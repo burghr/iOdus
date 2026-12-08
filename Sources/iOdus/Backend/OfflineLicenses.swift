@@ -194,6 +194,7 @@ struct LibraryCache: Codable, Equatable {
         var titleId: String?
         var lastPlayed: Date?
         var launcher: String?
+        var noPackage: Bool?
     }
 
     let account: String
@@ -207,7 +208,8 @@ struct LibraryCache: Codable, Equatable {
         self.savedAt = savedAt
         self.games = games.map {
             Entry(id: $0.id, title: $0.title, publisher: $0.publisher, tileArt: $0.tileArt, heroArt: $0.heroArt,
-                  access: $0.access.rawValue, titleId: $0.titleId, lastPlayed: $0.lastPlayed, launcher: $0.launcher)
+                  access: $0.access.rawValue, titleId: $0.titleId, lastPlayed: $0.lastPlayed, launcher: $0.launcher,
+                  noPackage: $0.noPackage == true)
         }
     }
 
@@ -216,7 +218,8 @@ struct LibraryCache: Codable, Equatable {
         games.map {
             Game(id: $0.id, title: $0.title, publisher: $0.publisher, tileArt: $0.tileArt, heroArt: $0.heroArt,
                  access: Access(rawValue: $0.access) ?? .other, installState: state($0.id), titleId: $0.titleId,
-                 lastPlayed: $0.lastPlayed, launcher: $0.launcher)
+                 lastPlayed: $0.lastPlayed, launcher: $0.launcher,
+                  noPackage: $0.noPackage == true)
         }
     }
 

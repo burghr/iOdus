@@ -165,10 +165,12 @@ struct GameTile: View {
     var library = false
     /// The compatibility score. Nil without reports.
     var score: CompatibilityScores.Score?
+    var unplayable = false
 
     var body: some View {
         let s = scale
         GameArt(game: game, width: 600)
+            .unplayableStyle(unplayable)
             .overlay(alignment: .bottomLeading) {
                 // Box art has the title in it. Show text only on placeholder art.
                 if game.tileArt == nil {

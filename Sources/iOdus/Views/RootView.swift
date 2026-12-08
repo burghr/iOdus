@@ -447,6 +447,14 @@ struct GameArt: View {
     }
 }
 
+extension View {
+    /// Gray and dark art for a game that iOdus can neither install nor stream.
+    func unplayableStyle(_ on: Bool) -> some View {
+        saturation(on ? 0 : 1)
+            .overlay(Color.black.opacity(on ? 0.55 : 0))
+    }
+}
+
 /// The screens before the library is ready: check, sign in, load, or error.
 struct AccountView: View {
     @EnvironmentObject private var model: AppModel

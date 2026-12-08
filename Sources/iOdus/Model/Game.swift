@@ -18,6 +18,7 @@ struct Game: Identifiable, Hashable {
     var lastPlayed: Date? = nil         // From the Xbox title history
     var gamerscore: (current: Int, total: Int)? = nil
     var launcher: String? = nil         // Set when only a publisher launcher can install the game
+    var noPackage = false               // The Store has no package that iOdus can install
 
     /// Placeholder colors from the product ID, so that each game keeps its colors.
     var artColors: [Color] {

@@ -201,7 +201,8 @@ struct StoreView: View {
             SnapshotScroll(axis: .horizontal, margin: side) {
                 HStack(spacing: gap) {
                     ForEach(Array(row.items.enumerated()), id: \.element.id) { i, item in
-                        StoreTile(item: item, inLibrary: model.inLibrary(item.id), score: model.bestScore(for: item.id), scale: s,
+                        StoreTile(item: item, inLibrary: model.inLibrary(item.id), score: model.bestScore(for: item.id),
+                                  unplayable: model.isUnplayable(model.game(item.id) ?? item.asGame), scale: s,
                                   badgesGamePass: badgesGamePass)
                             .frame(width: tile, height: tile)
                             .focusFrame(model.storeFocus == .rows && model.storeRow == r && focusedIndex == i, scale: s)
@@ -257,7 +258,8 @@ struct StoreView: View {
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(tile), spacing: gap), count: c),
                       alignment: .leading, spacing: gap) {
                 ForEach(Array(model.storeResults.enumerated()), id: \.element.id) { i, item in
-                    StoreTile(item: item, inLibrary: model.inLibrary(item.id), score: model.bestScore(for: item.id), scale: s,
+                    StoreTile(item: item, inLibrary: model.inLibrary(item.id), score: model.bestScore(for: item.id),
+                                  unplayable: model.isUnplayable(model.game(item.id) ?? item.asGame), scale: s,
                               badgesGamePass: !(model.storeBrowse?.items.allSatisfy(\.gamePass) ?? false))
                         .frame(width: tile, height: tile)
                         .focusFrame(model.storeFocus == .results && model.storeResultIndex == i, scale: s)
@@ -326,12 +328,14 @@ struct StoreTile: View {
     let item: StoreItem
     let inLibrary: Bool
     let score: CompatibilityScores.Score?
+    let unplayable: Bool
     let scale: CGFloat
     var badgesGamePass = true
 
     var body: some View {
         let s = scale
         GameArt(game: item.asGame, width: 600)
+            .unplayableStyle(unplayable)
             .overlay(alignment: .bottomLeading) {
                 if item.tileArt == nil {
                     Text(item.title)
@@ -355,7 +359,8 @@ struct StoreTile: View {
                 if let score { ScoreBadge(score: score, scale: s) }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel([item.title, label, score.map { "compatibility \($0.number) of 5" }]
+            .accessibilityLabel([item.title, label, score.map { "compatibility \($0.number) of 5" },
+                                 unplayable ? "iOdus cannot install or stream this game" : nil]
                 .compactMap { $0 }.joined(separator: ", "))
             .accessibilityAddTraits(.isButton)
     }
@@ -396,6 +401,11 @@ struct StoreItemView: View {
                 Text(priceLine)
                     .font(.system(size: 18 * s, weight: .medium))
                     .foregroundStyle(item.gamePass ? Theme.accentBright : Theme.textSecondary)
+                if item.noPackage {
+                    Label("The Store has no PC package that iOdus can install.", systemImage: "info.circle")
+                        .font(.system(size: 17 * s))
+                        .foregroundStyle(Theme.textSecondary)
+                }
                 if let details, !details.description.isEmpty {
                     Text(details.description)
                         .font(.system(size: 18 * s))
@@ -636,6 +646,6 @@ extension StoreItem {
     /// A Game value, so that the art views can show a Store item.
     var asGame: Game {
         Game(id: id, title: title, publisher: publisher, tileArt: tileArt, heroArt: heroArt,
-             access: gamePass ? .gamePass : .owned)
+             access: gamePass ? .gamePass : .owned, noPackage: noPackage)
     }
 }

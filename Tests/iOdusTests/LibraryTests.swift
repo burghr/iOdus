@@ -48,6 +48,24 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(model.detailActions(for: game).first, .primary)
     }
 
+    func testAGameWithoutAPackageIsGrayOnlyWhenItCannotStream() {
+        let model = model()
+        var game = Game(id: "9NOPACKAGE01", title: "Old Harbor", publisher: "Studio", noPackage: true)
+        model.cloudProducts = []
+        XCTAssertFalse(model.isUnplayable(game), "The cloud list is not known")
+        model.cloudProducts = ["9OTHERGAME01"]
+        XCTAssertTrue(model.isUnplayable(game))
+        XCTAssertFalse(model.detailActions(for: game).contains(.primary))
+        model.cloudProducts.insert(game.id)
+        XCTAssertFalse(model.isUnplayable(game))
+        XCTAssertEqual(model.detailActions(for: game).first, .stream)
+        model.cloudProducts.remove(game.id)
+        game.installState = .installed
+        XCTAssertFalse(model.isUnplayable(game))
+        let stored = LibraryCache(account: "a", games: [game]).restored { _ in .notInstalled }
+        XCTAssertTrue(model.isUnplayable(stored[0]), "The stored library keeps it")
+    }
+
     func testFailedInstallPromptHasOnlyClose() {
         var prompt = InstallPrompt(game: Game(id: "9X", title: "X", publisher: ""))
         prompt.stage = .failed("No package.")
