@@ -63,6 +63,18 @@ final class CompatibilityPageTests: XCTestCase {
         XCTAssertEqual(model.bestScore(for: game.id)?.score, 4, "The unknown runtime does not count")
     }
 
+    func testTheRuntimesPageHasTheScoreOfEachRuntime() throws {
+        let (model, game) = model()
+        let runtime = model.defaultRuntime(for: game.id)
+        model.compatibilityScores = try scores(game, #""\#(runtime.id)":{"score":3,"count":2}"#)
+        XCTAssertEqual(model.runtimeScore(.installed(runtime), for: game.id)?.score, 3)
+        XCTAssertEqual(model.runtimeScore(.useDefault, for: game.id)?.reports, "2 reports")
+        XCTAssertNil(model.runtimeScore(.available(.highballArm64), for: game.id))
+        XCTAssertNil(model.runtimeScore(.installed(runtime), for: model.games[1].id), "Another game")
+        XCTAssertEqual(model.bestScore(for: game.id, family: runtime.family)?.score, 3)
+        XCTAssertNil(model.bestScore(for: game.id, family: .fex))
+    }
+
     func testAGameWithoutARecipeHasThePageOnlyWithAScoreOrAfterAStart() throws {
         let (model, game) = model()
         XCTAssertFalse(model.detailActions(for: game).contains(.compatibility))

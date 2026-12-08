@@ -25,7 +25,8 @@ struct RuntimesView: View {
                 .foregroundStyle(Theme.textSecondary)
                 .padding(.bottom, 10 * s)
             // The top box: the technology. The box below: its runtimes.
-            RuntimeFamilyBox(selected: model.runtimeFamily, focused: model.runtimeIndex == -1, scale: s) { family in
+            RuntimeFamilyBox(selected: model.runtimeFamily, focused: model.runtimeIndex == -1, scale: s,
+                             score: { family in gameID.flatMap { model.bestScore(for: $0, family: family)?.score } }) { family in
                 model.selectRuntimeFamily(family)
             }
             Text(model.runtimeFamily.detail)
@@ -39,7 +40,8 @@ struct RuntimesView: View {
                     // "Use the default" stands apart from the runtimes, as the Game settings groups do.
                     if i == 1, rows.first == .useDefault { Spacer().frame(height: 14 * s) }
                     RuntimeRowView(row: row, defaultRuntime: model.defaultRuntime(for: gameID), selected: i == inUse,
-                                   download: model.runtimeDownload, release: rowRelease(row), scale: s)
+                                   download: model.runtimeDownload, release: rowRelease(row), scale: s,
+                                   showsScore: gameID != nil, score: gameID.flatMap { model.runtimeScore(row, for: $0) })
                         .focusFrame(model.runtimeIndex == i, scale: s)
                         .contentShape(Rectangle())
                         .onTapGesture { model.tapRuntime(i) }
@@ -62,7 +64,7 @@ struct RuntimesView: View {
             Spacer(minLength: 0)
         }
         .foregroundStyle(Theme.textPrimary)
-        .frame(maxWidth: 1100 * s, alignment: .leading)
+        .frame(maxWidth: (game == nil ? 1100 : 1400) * s, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.sidePadding * s)
         .padding(.top, 150 * s)
@@ -98,6 +100,8 @@ struct RuntimeRowView: View {
     let download: RuntimeDownloadState?
     let release: Int?                   // For an update: the installed release
     let scale: CGFloat
+    var showsScore = false              // On a game page: how well the game runs with this runtime
+    var score: CompatibilityScores.Score?
 
     var body: some View {
         let s = scale
@@ -117,19 +121,35 @@ struct RuntimeRowView: View {
                     .truncationMode(.middle)
             }
             Spacer()
-            if selected {
-                Label("In use", systemImage: "checkmark.circle.fill")
-                    .font(.system(size: 18 * s, weight: .medium))
-                    .foregroundStyle(Theme.accentBright)
-            } else if case .available = row, !isDownloading {
-                Text(release == nil ? "Download" : "Update")
-                    .font(.system(size: 18 * s, weight: .medium))
-                    .foregroundStyle(Theme.textSecondary)
+            if showsScore { scoreView(s) }
+            ZStack(alignment: .trailing) {
+                if selected {
+                    Label("In use", systemImage: "checkmark.circle.fill")
+                        .font(.system(size: 18 * s, weight: .medium))
+                        .foregroundStyle(Theme.accentBright)
+                } else if case .available = row, !isDownloading {
+                    Text(release == nil ? "Download" : "Update")
+                        .font(.system(size: 18 * s, weight: .medium))
+                        .foregroundStyle(Theme.textSecondary)
+                }
             }
+            // The scores of all rows are in one column.
+            .frame(width: showsScore ? 110 * s : nil, alignment: .trailing)
         }
         .padding(.horizontal, 22 * s)
         .padding(.vertical, 14 * s)
         .background(Theme.tile.opacity(0.9))
+    }
+
+    private func scoreView(_ s: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 6 * s) {
+            StarsView(score: score?.score, size: 20 * s)
+            Text(score.map { "\($0.meaning) · \($0.reports)" } ?? "No reports yet")
+                .font(.system(size: 16 * s))
+                .foregroundStyle(Theme.textSecondary)
+                .lineLimit(1)
+        }
+        .frame(width: 290 * s, alignment: .leading)
     }
 
     private var isDownloading: Bool {
@@ -184,6 +204,8 @@ struct RuntimeFamilyBox: View {
     let selected: RuntimeFamily
     let focused: Bool
     let scale: CGFloat
+    /// The best score of the game with this technology. Nil: no reports, or no game.
+    let score: (RuntimeFamily) -> Double?
     let choose: (RuntimeFamily) -> Void
 
     var body: some View {
@@ -191,9 +213,13 @@ struct RuntimeFamilyBox: View {
         HStack(spacing: 0) {
             ForEach(RuntimeFamily.allCases, id: \.self) { family in
                 let on = family == selected
-                Text(family.title)
-                    .font(.system(size: 20 * s, weight: on ? .semibold : .regular))
-                    .foregroundStyle(on ? Theme.textPrimary : Theme.textSecondary)
+                HStack(spacing: 16 * s) {
+                    Text(family.title)
+                        .font(.system(size: 20 * s, weight: on ? .semibold : .regular))
+                        .foregroundStyle(on ? Theme.textPrimary : Theme.textSecondary)
+                    // The selected tab is green, so its stars are white.
+                    if let score = score(family) { StarsView(score: score, size: 16 * s, color: on ? .white : nil) }
+                }
                     .frame(maxWidth: .infinity)
                     .frame(height: 56 * s)
                     .background(on ? Theme.accent.opacity(0.85) : Color.clear)

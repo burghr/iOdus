@@ -13,6 +13,8 @@ struct CompatibilityScores: Equatable {
         /// The score as text, with at most one decimal.
         var number: String { score.formatted(.number.precision(.fractionLength(0...1))) }
 
+        var reports: String { count == 1 ? "1 report" : "\(count) reports" }
+
         /// The hover hint of the badge on a tile.
         var hint: String {
             "Mac compatibility: \(number) of 5, \(meaning)\nFrom \(count == 1 ? "1 player report" : "\(count) player reports") for the best runtime"
@@ -107,6 +109,23 @@ extension AppModel {
     /// Nil without reports.
     func bestScore(for id: Game.ID) -> CompatibilityScores.Score? {
         compatibilityScores[id].filter { runtimeName($0.key) != nil }.values
+            .max { ($0.score, $0.count) < ($1.score, $1.count) }
+    }
+
+    /// The score of a row of the Runtimes page. "Use the default" has the score of the default runtime.
+    func runtimeScore(_ row: RuntimeRow, for gameID: Game.ID) -> CompatibilityScores.Score? {
+        let id = switch row {
+        case .useDefault: defaultRuntime(for: gameID).id
+        case .installed(let runtime): runtime.id
+        case .available(let download): download.id
+        }
+        return compatibilityScores[gameID][id]
+    }
+
+    /// The best score of the rows of one technology, for its tab on the Runtimes page.
+    func bestScore(for gameID: Game.ID, family: RuntimeFamily) -> CompatibilityScores.Score? {
+        runtimeRows(for: gameID, family: family).filter { $0.family != nil }
+            .compactMap { runtimeScore($0, for: gameID) }
             .max { ($0.score, $0.count) < ($1.score, $1.count) }
     }
 

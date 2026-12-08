@@ -55,8 +55,8 @@ struct CompatibilityView: View {
                             .foregroundStyle(Theme.textSecondary)
                     }
                     Spacer()
-                    if let count = item.score?.count {
-                        Text(count == 1 ? "1 report" : "\(count) reports")
+                    if let score = item.score {
+                        Text(score.reports)
                             .font(.system(size: 17 * s))
                             .foregroundStyle(Theme.textSecondary)
                     }
