@@ -67,7 +67,8 @@ final class GameReportTests: XCTestCase {
         XCTAssertFalse(text.contains(model.gamertag))
         XCTAssertFalse(text.contains(model.accountName))
         XCTAssertEqual(model.screen, .compatibility(game.id), "The page closes after the report")
-        XCTAssertEqual(model.reportDraft, GameReportDraft())
+        XCTAssertEqual([model.reportDraft.gameID, model.reportDraft.notes], ["", ""])
+        XCTAssertNil(model.reportDraft.score)
     }
 
     func testTheSwitchAllowsAReportOfAnyGame() {
@@ -157,6 +158,45 @@ final class GameReportTests: XCTestCase {
         status = 201
         await model.sendReport(game)
         XCTAssertEqual(requests.count, 2)
+    }
+
+    /// Sends a report, and writes a new one for the same game before the answer comes.
+    private func answerAfterANewDraft(status: Int) async -> (AppModel, Game) {
+        let (model, game) = model()
+        let other = model.games[1]
+        model.playHistory.record(other.id)
+        var answers: [CheckedContinuation<Void, Never>] = []
+        model.reportService?.load = { @MainActor request in
+            await withCheckedContinuation { answers.append($0) }
+            return (Data(), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+        }
+        model.openReport(game)
+        model.reportDraft.score = 5
+        let first = Task { await model.sendReport(game) }
+        while answers.isEmpty { await Task.yield() }
+        model.back(); model.openReport(other); model.back(); model.openReport(game)
+        model.reportDraft.score = 2
+        model.reportDraft.notes = "New"
+        let second = Task { await model.sendReport(game) }
+        while answers.count < 2 { await Task.yield() }
+        answers[0].resume()
+        await first.value
+        XCTAssertEqual(model.reportDraft.notes, "New")
+        XCTAssertEqual(model.reportDraft.score, 2)
+        XCTAssertTrue(model.reportDraft.sending, "The new report still waits for its answer")
+        XCTAssertEqual(model.screen, .reportGame(game.id))
+        answers[1].resume()
+        await second.value
+        return (model, game)
+    }
+
+    func testAnAnswerDoesNotChangeANewerDraft() async {
+        let (sent, game) = await answerAfterANewDraft(status: 201)
+        XCTAssertNil(sent.reportDraft.score)
+        XCTAssertNotEqual(sent.screen, .reportGame(game.id))
+        let (failed, _) = await answerAfterANewDraft(status: 500)
+        XCTAssertEqual(failed.reportDraft.notes, "New")
+        XCTAssertFalse(failed.reportDraft.sending)
     }
 
     func testTheInstallIDStaysTheSame() throws {

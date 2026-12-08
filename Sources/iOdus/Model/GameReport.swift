@@ -113,6 +113,8 @@ enum GameReportRow: Int, CaseIterable {
 
 /// The state of the report page.
 struct GameReportDraft: Equatable {
+    /// The answer of the service changes only the draft that was sent.
+    let id = UUID()
     var gameID: Game.ID = ""
     var runtimeID = ""
     var score: Int?
@@ -210,6 +212,7 @@ extension AppModel {
             return
         }
         reportDraft.sending = true
+        let draftID = reportDraft.id
         let runtimeID = reportDraft.runtimeID
         do {
             let facts = reportFacts(for: game)
@@ -219,12 +222,14 @@ extension AppModel {
                 iodusVersion: facts.version, recipeVersion: facts.recipe, macChip: facts.chip, macos: facts.macOS,
                 notes: notes.isEmpty ? nil : notes))
             reportSettings.add(game: game.id, runtime: runtimeID, to: .sent)
-            // The player can be on another page now.
-            if reportDraft.gameID == game.id { reportDraft = GameReportDraft() }
-            if screen == .reportGame(game.id) { stack.removeLast() }
+            // The player can be on another page now, or can write a new report.
+            if reportDraft.id == draftID {
+                reportDraft = GameReportDraft()
+                if screen == .reportGame(game.id) { stack.removeLast() }
+            }
             showToast("Thank you. Your report for \(game.title) is sent. The scores change within one hour.", seconds: 6)
         } catch {
-            if reportDraft.gameID == game.id { reportDraft.sending = false }
+            if reportDraft.id == draftID { reportDraft.sending = false }
             showToast(error.localizedDescription, seconds: 8)
         }
     }
