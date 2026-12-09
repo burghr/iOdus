@@ -323,6 +323,9 @@ final class GameLauncher {
         // The add-on packages (DLC) of the game. The game runs from a temporary
         // launch view, so the runtime gets the DLC folder by name.
         if let roots = AddOnRules.contentRoots(gamePath: folder.path) { extra["XODUS_CONTENT_ROOTS"] = roots }
+        // The backend waits for the game that a launcher starts (wineserver -w) before
+        // it removes the launch view.
+        extra["XODUS_WINESERVER"] = runtime.wineserver.path
         if useLauncher {
             extra["IODUS_REAL_WINE"] = runtime.wine64.path
             // The PlayFab save proxy, for the games that need it (GameCompat).
