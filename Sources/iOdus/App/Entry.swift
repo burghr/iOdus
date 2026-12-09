@@ -217,7 +217,7 @@ enum Snapshot {
             }
             model.historyState = .ready
             model.stack = [.home, .achievementHub]
-        case "gamesettings", "movegame":
+        case "gamesettings", "movegame", "gameupdate", "gameupdatesettings", "updateprompt":
             // A game with its own overlay; the snapshot does not write the settings.
             let game = model.games.first { $0.installState == .installed } ?? model.games[0]
             let suite = "iodus-snapshot"
@@ -232,6 +232,24 @@ enum Snapshot {
             model.runtimes = [.from(manifest: d3dm4, root: URL(fileURLWithPath: "/nonexistent/d3dm4"),
                                     prefix: URL(fileURLWithPath: "/nonexistent/prefix"), usesBundle: false)]
             model.stack = [.home, .detail(game.id), .gameSettings(game.id)]
+            if screen.contains("update") {
+                let update = GameUpdate(version: "1.4.2.0", installed: "1.3.0.0")
+                model.gameUpdates[game.id] = update
+                if screen != "gameupdatesettings" { model.stack = [.home, .detail(game.id)] }
+                model.gameSettingsCategory = .files
+                model.gameSettingsFocus = .rows
+                if screen == "updateprompt" {
+                    var prompt = InstallPrompt(game: game)
+                    prompt.isUpdate = true
+                    prompt.stage = .update(InstallChoice(productId: game.id, contentId: "", title: game.title, platform: "Windows.Desktop",
+                                                         packageFormat: "MSIXVC", kind: "Game", supported: true,
+                                                         downloadBytes: 12_470_362_112, installBytes: nil), update)
+                    prompt.destination = "~/Games/iOdus/\(game.title)"
+                    prompt.freeBytes = 298_000_000_000
+                    model.installPrompt = prompt
+                }
+                break
+            }
             if screen == "movegame" {
                 model.gameSettingsCategory = .files
                 model.gameSettingsFocus = .rows

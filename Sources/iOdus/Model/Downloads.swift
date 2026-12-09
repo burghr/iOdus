@@ -19,6 +19,12 @@ struct DownloadTask: Identifiable, Codable, Equatable {
     var canPause = false
     /// The game of an add-on (DLC) download. Nil for a game.
     var parentId: String? = nil
+    /// True for the update of an installed game. Nil in the state files of older versions.
+    var isUpdate: Bool? = nil
+    /// The package version of an update.
+    var packageVersion: String? = nil
+
+    var isGameUpdate: Bool { isUpdate == true }
 
     var fraction: Double? {
         guard let total, total > 0 else { return nil }
@@ -36,6 +42,8 @@ struct InstalledGame: Codable, Equatable {
     let installedAt: Date
     /// The game of an installed add-on (DLC). Nil for a game.
     var parentId: String? = nil
+    /// The package version of the last update. Nil before the first update.
+    var packageVersion: String? = nil
 }
 
 /// The progress of a move to another drive.
@@ -177,11 +185,25 @@ final class DownloadManager {
     // MARK: - Queries
 
     func installState(for productId: String) -> InstallState {
-        if installs[productId] != nil { return .installed }
-        if let task = tasks.first(where: { $0.id == productId && $0.isActive }) {
-            return .downloading(progress: task.fraction ?? 0)
+        let task = tasks.first { $0.id == productId && $0.isActive }
+        if let install = installs[productId] {
+            guard let task, task.isGameUpdate else { return .installed }
+            // A stopped update that did not change the game files yet does not block the game.
+            if [.stopped, .failed].contains(task.status), !UpdateFiles.isIncomplete(install.path) { return .installed }
         }
-        return .notInstalled
+        return task.map { .downloading(progress: $0.fraction ?? 0) } ?? .notInstalled
+    }
+
+    /// True for a game that iOdus can update: the folder has the package data of the backend.
+    /// Without it, an update writes over the files of the game, and a stopped update breaks the game.
+    func canUpdate(_ productId: String) -> Bool {
+        guard let install = installs[productId], install.parentId == nil, missingDrive(install.path) == nil else { return false }
+        return UpdateFiles.hasPackageData(install.path)
+    }
+
+    /// The installed games for the update check, without the ones in the download list.
+    var updatableGames: [String] {
+        installs.keys.filter { id in canUpdate(id) && !tasks.contains { $0.id == id && $0.isActive } }.sorted()
     }
 
     func task(_ productId: String) -> DownloadTask? { tasks.first { $0.id == productId } }
@@ -212,6 +234,21 @@ final class DownloadManager {
         tasks.append(task)
         changed()
         startNext()
+    }
+
+    /// Adds the update of an installed game to the queue. It goes to the folder of the game.
+    /// Returns false when the update is already in the queue, or the game cannot update now.
+    @discardableResult
+    func enqueueUpdate(game: Game, choice: InstallChoice, version: String?) -> Bool {
+        guard canUpdate(game.id), move?.productId != game.id, let install = installs[game.id],
+              !tasks.contains(where: { $0.id == game.id && [.queued, .running, .paused].contains($0.status) }) else { return false }
+        // The backend keeps the progress of a stopped update in the game folder.
+        tasks.removeAll { $0.id == game.id }
+        tasks.append(DownloadTask(id: game.id, title: game.title, contentId: choice.contentId, destination: install.path,
+                                  tileArt: game.tileArt, total: choice.downloadBytes, isUpdate: true, packageVersion: version))
+        changed()
+        startNext()
+        return true
     }
 
     /// True when the add-on is installed or in the list (not failed or stopped).
@@ -423,10 +460,11 @@ final class DownloadManager {
                 task.phase = "Stopped. The files are kept."
             } else if code == 0 && terminalPhase == "complete" {
                 task.status = .complete
-                task.phase = "Installed"
+                task.phase = task.isGameUpdate ? "Updated" : "Installed"
                 task.completed = task.total ?? task.completed
                 installs[id] = InstalledGame(productId: id, title: task.title, contentId: task.contentId,
-                                             path: task.destination, installedAt: Date(), parentId: task.parentId)
+                                             path: task.destination, installedAt: Date(), parentId: task.parentId,
+                                             packageVersion: task.packageVersion)
             } else {
                 task.status = .failed
                 task.error = XodusCLI.message(from: stderr)
@@ -501,7 +539,8 @@ final class DownloadManager {
     func uninstall(_ productId: String) throws {
         guard let install = installs[productId] else { throw BackendError.failed("The game is not installed.") }
         if move?.productId == productId { throw BackendError.failed("iOdus moves this game now.") }
-        if let task = task(productId), task.status != .complete {
+        // A stopped update goes away with the game.
+        if let task = task(productId), task.status != .complete, !(task.isGameUpdate && [.stopped, .failed].contains(task.status)) {
             throw BackendError.failed("A download of this game is in the list. Remove it first.")
         }
         if let task = tasks.first(where: { $0.parentId == productId && $0.status != .complete }) {
@@ -519,7 +558,7 @@ final class DownloadManager {
             try FileManager.default.removeItem(atPath: install.path)
         }
         installs[productId] = nil
-        tasks.removeAll { $0.id == productId && $0.status == .complete }
+        tasks.removeAll { $0.id == productId }
         // The add-ons were in the game folder.
         for (id, addOn) in installs where addOn.parentId == productId { installs[id] = nil }
         tasks.removeAll { $0.parentId == productId }

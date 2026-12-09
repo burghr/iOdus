@@ -62,6 +62,7 @@ struct InstallPrompt: Equatable {
     enum Stage: Equatable {
         case loading
         case ready(InstallChoice)
+        case update(InstallChoice, GameUpdate?)         // An installed game: 0 = Update, 1 = Cancel
         case failed(String)
         case saveConflict(local: Date?, cloud: Date?)   // Not an install: choose a save before Play
         case runtimeUpdate(RuntimeDownload, installed: Int) // Before Play: 0 = Update, 1 = Play now, 2 = Cancel
@@ -88,6 +89,7 @@ struct InstallPrompt: Equatable {
     var stage: Stage = .loading
     var focus = 0           // 0 = Install, 1 = Cancel
     var folder: URL?        // The game folder of a new install
+    var isUpdate = false    // The update of an installed game, also while the stage is .loading
     var destination = ""
     var freeBytes: Int64?
 }
@@ -278,6 +280,11 @@ final class AppModel: ObservableObject {
     let updateChecker = UpdateChecker()
     @Published var appUpdate: AppUpdateState = .idle
     var updateTimer: Timer?
+    @Published var gameUpdates: [String: GameUpdate] = [:]
+    /// The game whose Check for updates row runs now.
+    @Published var checkingGameUpdate: String?
+    @Published var installedVersions: [String: String] = [:]
+    var lastGameUpdateCheck: Date?
 
     let shortcuts = Shortcut.all
     let libraryColumns = 6
@@ -715,6 +722,7 @@ final class AppModel: ObservableObject {
             startMessagePolling()
             startUpdateChecks()
             syncAddOns()
+            Task { await checkGameUpdatesIfDue() }
             runStartAction()
         } catch {
             // Without internet: show the library of the last online session.
@@ -913,6 +921,16 @@ final class AppModel: ObservableObject {
         }
         if let move = downloads.move, move.productId == game.id {
             showToast("iOdus moves \(game.title) now (\(move.percent)%). You can play it after the move.", seconds: 6)
+            return
+        }
+        if case .downloading = downloads.installState(for: game.id) {
+            showToast("An update of \(game.title) is in the download list. You can play it after the update.", seconds: 6)
+            return
+        }
+        // The player removed a stopped update from the list, but some game files are new already.
+        if UpdateFiles.isIncomplete(path) {
+            showToast("The update of \(game.title) is not complete. Complete it to play the game.", seconds: 6)
+            requestUpdate(game)
             return
         }
         // A starter for another launcher (STEEP: Ubisoft Connect) cannot run here.
@@ -1189,6 +1207,10 @@ final class AppModel: ObservableObject {
         case .signOut:
             installPrompt = nil
             if prompt.focus == 0 { confirmSignOut() }
+            return
+        case .update(let choice, let update):
+            installPrompt = nil
+            if prompt.focus == 0 { startUpdate(prompt.game, choice: choice, update: update) }
             return
         default: break
         }
@@ -1683,6 +1705,8 @@ final class AppModel: ObservableObject {
             openAchievements(game)
         case .saves:
             openSaveBackups(game)
+        case .update:
+            requestUpdate(game)
         case .playMenu:
             playMenuIndex = Self.playMenuActions.firstIndex(of: .stream)
         case .stream:
@@ -1752,6 +1776,7 @@ final class AppModel: ObservableObject {
             && (game.launcher != nil || game.noPackage || storeDetails[game.id]?.upcoming == true)
         var actions: [DetailAction] = noInstall ? [] : [.primary]
         if isCloudGame(game) { actions.append(noInstall ? .stream : .playMenu) }
+        if availableUpdate(for: game) != nil { actions.append(.update) }
         actions.append(.achievements)
         if game.installState == .installed { actions.append(.gameSettings) }
         if hasCompatibilityPage(game) { actions.append(.compatibility) }
@@ -1767,6 +1792,7 @@ final class AppModel: ObservableObject {
         Task { await loadStoreDetails(id) }
         stack.append(.detail(id))
         if let game = game(id) { Task { await resolveCloudEdition(game) } }
+        if downloads.installs[id] != nil { Task { await loadInstalledVersions([id]) } }
     }
 
     private func openLibrary() {
@@ -1776,7 +1802,7 @@ final class AppModel: ObservableObject {
         stack.append(.library)
     }
 
-    private func openDownloads(focus id: String? = nil) {
+    func openDownloads(focus id: String? = nil) {
         downloadIndex = id.flatMap { id in downloadTasks.firstIndex { $0.id == id } } ?? 0
         stack.append(.downloads)
     }
@@ -1912,6 +1938,9 @@ final class AppModel: ObservableObject {
         switch row {
         case .runtime:
             openRuntimes(gameID: game.id)
+            return
+        case .checkUpdates:
+            if availableUpdate(for: game) != nil { requestUpdate(game) } else { checkGameUpdateNow(game) }
             return
         case .showInFinder:
             if let path = downloads.installs[game.id]?.path {
@@ -2075,6 +2104,7 @@ final class AppModel: ObservableObject {
 enum DetailAction: Int, CaseIterable {
     case primary, achievements, stream
     case playMenu       // The arrow next to Play or Install, only for a cloud game
+    case update         // Only for an installed game with a newer Store package
     case gameSettings   // Only for an installed game
     case compatibility  // Only for a game with a recipe or a score, or that the player can report
     case uninstall      // Only for an installed game
@@ -2095,6 +2125,7 @@ enum DetailAction: Int, CaseIterable {
         case .achievements: return "Achievements"
         case .stream: return "Stream"
         case .playMenu: return "More ways to play"
+        case .update: return "Update"
         case .gameSettings: return "Game settings"
         case .compatibility: return "Compatibility"
         case .uninstall: return "Uninstall"
@@ -2117,6 +2148,7 @@ enum DetailAction: Int, CaseIterable {
         case .achievements: return "trophy.fill"
         case .stream: return "cloud.fill"
         case .playMenu: return "chevron.down"
+        case .update: return "arrow.down.circle.fill"
         case .gameSettings: return "slider.horizontal.3"
         case .compatibility: return "wrench.and.screwdriver"
         case .uninstall: return "trash"

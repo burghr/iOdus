@@ -166,6 +166,14 @@ struct GameSettingsView: View {
                     ["Removes the screen size, window mode, and monitor that the game saved.",
                      "Use it when the game opens with a wrong size or flashes."],
                     model.resettingDisplay == game.id ? "Resetting…" : "Reset")
+        case .checkUpdates:
+            if let update = model.availableUpdate(for: game) {
+                return ("arrow.down.circle.fill", "Update game",
+                        ["Version \(update.version) is available. Installed: \(update.installed)."], "Update")
+            }
+            return ("arrow.clockwise", "Check for updates",
+                    [model.installedVersions[game.id].map { "Installed version: \($0)." } ?? "Checks the Store for a newer version."],
+                    model.checkingGameUpdate == game.id ? "Checking…" : "Check")
         case .showInFinder:
             let path = model.downloads.installs[game.id]?.path ?? ""
             return ("folder", "Show in Finder",

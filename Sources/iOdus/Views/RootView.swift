@@ -401,11 +401,12 @@ struct RootContent: View {
             }
             return id == nil ? [.init(.a, "Set as default"), .init(.b, "Back"), .init(.x, "Prepare again")]
                 : [.init(.a, "Use"), .init(.b, "Back")]
-        case .gameSettings:
+        case .gameSettings(let id):
             guard let row = model.focusedGameSettingsRow else { return [.init(.a, "Select"), .init(.b, "Back")] }
             let action = switch row {
             case .runtime, .showInFinder, .saves: "Open"
             case .move: model.downloads.move == nil ? "Move" : "Select"
+            case .checkUpdates: model.gameUpdates[id] == nil ? "Check" : "Update"
             case .uninstall: "Uninstall"
             default: "Change"
             }

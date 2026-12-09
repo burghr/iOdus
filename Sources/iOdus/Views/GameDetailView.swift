@@ -29,6 +29,15 @@ struct GameDetailView: View {
                         Label(lease.text, systemImage: "wifi.slash")
                             .foregroundStyle(Theme.textSecondary)
                     }
+                    if game.installState == .installed {
+                        if let update = model.availableUpdate(for: game) {
+                            Label("Update available: \(update.version)", systemImage: "arrow.down.circle.fill")
+                                .foregroundStyle(Theme.accentBright)
+                        } else if let version = model.installedVersions[game.id] {
+                            Text("Version \(version)")
+                                .foregroundStyle(Theme.textSecondary)
+                        }
+                    }
                     if let score = game.gamerscore {
                         HStack(spacing: 6 * s) {
                             GamerscoreMark(size: 18 * s)

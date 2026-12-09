@@ -85,6 +85,7 @@ extension AppModel {
         updateTimer = Timer.scheduledTimer(withTimeInterval: 60 * 60, repeats: true) { _ in
             MainActor.assumeIsolated {
                 _ = Task { await AppModel.shared.checkForUpdates(force: false) }
+                _ = Task { await AppModel.shared.checkGameUpdatesIfDue() }
             }
         }
         Task { await checkForUpdates(force: true) }
@@ -225,11 +226,13 @@ extension AppModel {
         guard index < notifications.count else { return }
         let item = notifications[index]
         statusPanel = nil
-        // An update notification opens Settings > Updates, also an old one
-        // that still has the link to the release page.
+        // An app update notification opens Settings > Updates, also an old one
+        // that still has the link to the release page. A game update opens the game.
         if item.kind == .update {
-            openUpdateSettings()
-            return
+            guard case .openGame = item.action else {
+                openUpdateSettings()
+                return
+            }
         }
         switch item.action {
         case .openGame(let id):
@@ -267,12 +270,14 @@ extension AppModel {
             notify(AppNotification(date: Date(), kind: .installed, title: "\(task.title) is installed",
                                    detail: "The add-on is ready at the next start of \(game).", action: .openGame(gameId)))
         } else if task.status == .complete {
-            notify(AppNotification(date: Date(), kind: .installed, title: "\(task.title) is installed",
+            gameUpdates[task.id] = nil
+            Task { await loadInstalledVersions([task.id]) }
+            notify(AppNotification(date: Date(), kind: .installed, title: "\(task.title) is \(task.isGameUpdate ? "updated" : "installed")",
                                    detail: "Select it to play.", action: .openGame(task.id)))
             // A new game install: its add-ons with a package come next.
             syncAddOns()
         } else {
-            notify(AppNotification(date: Date(), kind: .downloadFailed, title: "The download of \(task.title) failed",
+            notify(AppNotification(date: Date(), kind: .downloadFailed, title: "The \(task.isGameUpdate ? "update" : "download") of \(task.title) failed",
                                    detail: task.error ?? "Open Downloads to try again.", action: .openDownloads))
         }
     }

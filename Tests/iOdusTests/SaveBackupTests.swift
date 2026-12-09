@@ -180,11 +180,11 @@ final class SaveBackupPageTests: XCTestCase {
         // An installed game has its backups in Game settings > Files, another game on its page.
         game.installState = .installed
         XCTAssertFalse(model.detailActions(for: game).contains(.saves))
-        XCTAssertEqual(model.gameSettingsRows(game, in: .files), [.showInFinder, .saves, .move, .uninstall])
+        XCTAssertEqual(model.gameSettingsRows(game, in: .files), [.checkUpdates, .showInFinder, .saves, .move, .uninstall])
         game.installState = .notInstalled
         XCTAssertEqual(model.detailActions(for: game).last, .saves)
         other.installState = .installed
-        XCTAssertEqual(model.gameSettingsRows(other, in: .files), [.showInFinder, .move, .uninstall], "No backups: no row")
+        XCTAssertEqual(model.gameSettingsRows(other, in: .files), [.checkUpdates, .showInFinder, .move, .uninstall], "No backups: no row")
         other.installState = .notInstalled
         XCTAssertFalse(model.detailActions(for: other).contains(.saves), "No backups: no button")
         model.chooseGameSetting(.saves, game: game)

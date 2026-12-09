@@ -76,7 +76,7 @@ struct DownloadRow: View {
                 ProgressStrip(progress: task.fraction ?? 0, scale: s * 1.4)
                     .clipShape(Capsule())
                 HStack {
-                    Text(task.error ?? task.phase)
+                    Text((task.isGameUpdate ? "Update · " : "") + (task.error ?? task.phase))
                         .lineLimit(1)
                     Spacer()
                     Text(sizeText)
@@ -96,7 +96,7 @@ struct DownloadRow: View {
         case .running: return task.fraction.map { "\(Int($0 * 100))%" } ?? "Starting"
         case .paused: return "Paused"
         case .stopped: return "Stopped"
-        case .complete: return "Installed"
+        case .complete: return task.isGameUpdate ? "Updated" : "Installed"
         case .failed: return "Failed"
         }
     }
@@ -157,6 +157,15 @@ struct InstallPromptView: View {
                             .font(.system(size: 18 * s))
                             .foregroundStyle(Theme.buttonY)
                     }
+                case .update(let choice, let update):
+                    if let update { info("Version", "\(update.version) (installed: \(update.installed))", s) }
+                    info("Full game size", choice.downloadBytes.map(Bytes.text) ?? "Unknown", s)
+                    info("Free space", prompt.freeBytes.map(Bytes.text) ?? "Unknown", s)
+                    info("Folder", prompt.destination, s)
+                    Text("iOdus downloads only the changed parts of the game. You cannot play the game during the update. Your saves and settings stay.")
+                        .font(.system(size: 17 * s))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 case .failed(let message):
                     Text(message)
                         .font(.system(size: 20 * s))
@@ -300,6 +309,9 @@ struct InstallPromptView: View {
                         button("Do not ask again", index: 2, enabled: true, s)
                     } else if case .failed = prompt.stage {
                         button("Close", index: 0, enabled: true, s)
+                    } else if prompt.isUpdate {
+                        button("Update", index: 0, enabled: isReady, s)
+                        button("Cancel", index: 1, enabled: true, s)
                     } else {
                         button("Install", index: 0, enabled: isReady, s)
                         button("Cancel", index: 1, enabled: true, s)
@@ -329,7 +341,7 @@ struct InstallPromptView: View {
         case .askReport: return "How did \(prompt.game.title) run?"
         default: break
         }
-        return "Install \(prompt.game.title)?"
+        return "\(prompt.isUpdate ? "Update" : "Install") \(prompt.game.title)?"
     }
 
     static func when(_ date: Date) -> String {
@@ -338,6 +350,7 @@ struct InstallPromptView: View {
 
     private var isReady: Bool {
         if case .ready = prompt.stage { return true }
+        if case .update = prompt.stage { return true }
         return false
     }
 

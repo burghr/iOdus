@@ -69,7 +69,7 @@ struct HomeView: View {
 
         return HStack(alignment: .bottom, spacing: gap) {
             ForEach(Array(model.recent.enumerated()), id: \.element.id) { i, game in
-                GameTile(game: game, scale: s, score: model.tileScore(for: game))
+                GameTile(game: game, scale: s, score: model.tileScore(for: game), hasUpdate: model.availableUpdate(for: game) != nil)
                     .frame(width: i == index ? big : small, height: i == index ? big : small)
                     .focusFrame(focusedRow && index == i, scale: s)
                     .onTapGesture { model.tapHome(row: 0, index: i) }
@@ -118,7 +118,7 @@ struct HomeView: View {
 
     private func statusLine(_ game: Game) -> String {
         switch game.installState {
-        case .installed: return "Ready to play"
+        case .installed: return model.availableUpdate(for: game) == nil ? "Ready to play" : "Ready to play · Update available"
         case .notInstalled: return game.access == .gamePass ? "Game Pass · Not installed" : "Not installed"
         case .downloading(let p):
             switch model.downloads.task(game.id)?.status {
@@ -166,6 +166,7 @@ struct GameTile: View {
     /// The compatibility score. Nil without reports.
     var score: CompatibilityScores.Score?
     var unplayable = false
+    var hasUpdate = false
 
     var body: some View {
         let s = scale
@@ -194,6 +195,17 @@ struct GameTile: View {
             .overlay(alignment: .topTrailing) {
                 VStack(alignment: .trailing, spacing: 0) {
                     if let score { ScoreBadge(score: score, scale: s) }
+                    if hasUpdate {
+                        Image(systemName: "arrow.down")
+                            .font(.system(size: 16 * s, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(8 * s)
+                            .background(Theme.accent, in: Circle())
+                            .contentShape(Circle())
+                            .hoverHint("Update available")
+                            .padding(.horizontal, 8 * s)
+                            .padding(.top, score == nil ? 8 * s : 0)
+                    }
                     if !library && game.installState == .notInstalled {
                         Image(systemName: "icloud.and.arrow.down")
                             .font(.system(size: 16 * s, weight: .semibold))
