@@ -1,0 +1,154 @@
+--- a/dlls/xgameruntime/xgamesave.c
++++ b/dlls/xgameruntime/xgamesave.c
+@@ -137,8 +137,11 @@
+     struct XGameSaveProvider *next_open;
+ };
+ 
++/* Containers and updates are reference counted: an async read or submit can
++ * still run after the game closes the handle, which Windows allows. */
+ struct XGameSaveContainer
+ {
++    LONG ref;
+     struct XGameSaveProvider *provider;
+     char *name;
+ };
+@@ -153,12 +156,34 @@
+ 
+ struct XGameSaveUpdate
+ {
++    LONG ref;
+     struct XGameSaveContainer *container;
+     char *display;
+     UINT32 count;
+     UINT32 capacity;
+     struct update_op *ops;
+ };
++
++static void release_container( struct XGameSaveContainer *container )
++{
++    if (!container || InterlockedDecrement( &container->ref )) return;
++    free( container->name );
++    free( container );
++}
++
++static void release_update( struct XGameSaveUpdate *update )
++{
++    if (!update || InterlockedDecrement( &update->ref )) return;
++    for (UINT32 i = 0; i < update->count; i++)
++    {
++        free( update->ops[i].name );
++        free( update->ops[i].data );
++    }
++    free( update->ops );
++    free( update->display );
++    release_container( update->container );
++    free( update );
++}
+ 
+ static char *hex_encode( const char *str )
+ {
+@@ -1726,6 +1751,7 @@
+     for (UINT32 i = 0; req->names && i < req->count; i++) free( req->names[i] );
+     free( req->names );
+     free( req->prepared );
++    release_container( req->container );
+     free( req );
+ }
+ 
+@@ -1733,13 +1759,14 @@
+ {
+     struct read_request *req = calloc( 1, sizeof(*req) );
+     if (!req) return NULL;
++    InterlockedIncrement( &container->ref );
+     req->container = container;
+     req->count = count;
+     if (names && count)
+     {
+         if (!(req->names = calloc( count, sizeof(char *) )))
+         {
+-            free( req );
++            free_read_request( req );
+             return NULL;
+         }
+         for (UINT32 i = 0; i < count; i++)
+@@ -1914,6 +1941,7 @@
+             if (ctx->result) close_provider( ctx->result );
+             if (ctx->user) IXUserImpl_XUserCloseHandle( x_user_impl, ctx->user );
+             free_read_request( ctx->read );
++            release_update( ctx->update );
+             free( ctx->text );
+             free( ctx );
+             break;
+@@ -2083,6 +2111,7 @@
+     if (!provider || !containerContext) return E_INVALIDARG;
+     if (!containerName || !*containerName || strlen( containerName ) > 256) return E_GS_INVALID_CONTAINER_NAME;
+     if (!(container = calloc( 1, sizeof(*container) ))) return E_OUTOFMEMORY;
++    container->ref = 1;
+     container->provider = provider;
+     if (!(container->name = strdup( containerName )))
+     {
+@@ -2096,9 +2125,7 @@
+ static void WINAPI x_game_save_XGameSaveCloseContainer( IXGameSaveImpl3 *iface, XGameSaveContainerHandle context )
+ {
+     TRACE( "iface %p, context %p.\n", iface, context );
+-    if (!context) return;
+-    free( context->name );
+-    free( context );
++    release_container( context );
+ }
+ 
+ static HRESULT WINAPI x_game_save_XGameSaveEnumerateBlobInfo( IXGameSaveImpl3 *iface, XGameSaveContainerHandle container, void *context, XGameSaveBlobInfoCallback *callback )
+@@ -2173,12 +2200,14 @@
+ 
+     if (!container || !updateContext) return E_INVALIDARG;
+     if (!(update = calloc( 1, sizeof(*update) ))) return E_OUTOFMEMORY;
+-    update->container = container;
++    update->ref = 1;
+     if (containerDisplayName && !(update->display = strdup( containerDisplayName )))
+     {
+         free( update );
+         return E_OUTOFMEMORY;
+     }
++    InterlockedIncrement( &container->ref );
++    update->container = container;
+     *updateContext = update;
+     return S_OK;
+ }
+@@ -2186,15 +2215,7 @@
+ static void WINAPI x_game_save_XGameSaveCloseUpdate( IXGameSaveImpl3 *iface, XGameSaveUpdateHandle context )
+ {
+     TRACE( "iface %p, context %p.\n", iface, context );
+-    if (!context) return;
+-    for (UINT32 i = 0; i < context->count; i++)
+-    {
+-        free( context->ops[i].name );
+-        free( context->ops[i].data );
+-    }
+-    free( context->ops );
+-    free( context->display );
+-    free( context );
++    release_update( context );
+ }
+ 
+ static HRESULT add_update_op( struct XGameSaveUpdate *update, const char *name, const UINT8 *data, SIZE_T size, BOOL remove )
+@@ -2252,14 +2273,19 @@
+ static HRESULT WINAPI x_game_save_XGameSaveSubmitUpdateAsync( IXGameSaveImpl3 *iface, XGameSaveUpdateHandle updateContext, XAsyncBlock *async )
+ {
+     struct save_async *ctx;
++    HRESULT hr;
+ 
+     TRACE( "iface %p, updateContext %p, async %p.\n", iface, updateContext, async );
+ 
+     if (!updateContext) return E_INVALIDARG;
+     if (!(ctx = calloc( 1, sizeof(*ctx) ))) return E_OUTOFMEMORY;
+     ctx->kind = ASYNC_SUBMIT;
++    /* The game can close the update before the work runs. */
++    InterlockedIncrement( &updateContext->ref );
+     ctx->update = updateContext;
+-    return begin_save_async( ctx, async, "XGameSaveSubmitUpdateAsync" );
++    /* A failed begin never reaches XAsyncOp_Cleanup. */
++    if (FAILED(hr = begin_save_async( ctx, async, "XGameSaveSubmitUpdateAsync" ))) release_update( updateContext );
++    return hr;
+ }
+ 
+ static HRESULT WINAPI x_game_save_XGameSaveSubmitUpdateResult( IXGameSaveImpl3 *iface, XAsyncBlock *async )
