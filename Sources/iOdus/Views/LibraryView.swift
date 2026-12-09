@@ -49,6 +49,28 @@ struct LibraryView: View {
                 .contentShape(Rectangle())
                 .onTapGesture { model.tapFilter(filter) }
             }
+            Rectangle()
+                .fill(.white.opacity(0.12))
+                .frame(height: 1)
+                .padding(.vertical, 8 * s)
+            HStack(spacing: 8 * s) {
+                Text("Hide games with a 1")
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
+                SwitchView(on: model.hideScoreOne, scale: s * 0.75)
+            }
+            .font(.system(size: 20 * s))
+            .foregroundStyle(model.hideScoreOne ? Theme.textPrimary : Theme.textSecondary)
+            .padding(.vertical, 10 * s)
+            .padding(.horizontal, 14 * s)
+            .focusFrame(model.libraryFocus == .hideScoreOne, scale: s, radius: Theme.cornerRadius)
+            .contentShape(Rectangle())
+            .onTapGesture { model.tapHideScoreOne() }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Hide games with a compatibility score of 1")
+            .accessibilityValue(model.hideScoreOne ? "On" : "Off")
+            .accessibilityAddTraits(.isButton)
         }
         .foregroundStyle(Theme.textPrimary)
     }
@@ -80,7 +102,8 @@ struct LibraryView: View {
                     .foregroundStyle(Theme.textSecondary)
             }
             if list.isEmpty {
-                Text(model.librarySearch.isEmpty ? Self.emptyText(model.libraryFilter)
+                Text(model.scoreOneHidesAll ? "All these games have a 1. Turn off \u{201C}Hide games with a 1\u{201D} to see them."
+                     : model.librarySearch.isEmpty ? Self.emptyText(model.libraryFilter)
                      : "No games match \u{201C}\(model.librarySearch)\u{201D}.")
                     .font(.system(size: 22 * s))
                     .foregroundStyle(Theme.textSecondary)

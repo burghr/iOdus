@@ -90,6 +90,39 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(model.screen, .library)
     }
 
+    func testTheSwitchHidesEveryGameWithAOne() {
+        let model = model()
+        let stored = AppSettings.hideScoreOne
+        let runtime = model.runtimes[0].id
+        model.games = [
+            Game(id: "9LAUNCHER001", title: "Launcher", publisher: "", launcher: "the EA app", noPackage: true),
+            Game(id: "9NOPACKAGE01", title: "No package", publisher: "", noPackage: true),
+            Game(id: "9REPORTED001", title: "Reported 1", publisher: "", installState: .installed),
+            Game(id: "9REPORTED002", title: "Reported 2", publisher: ""),
+            Game(id: "9NOREPORT001", title: "No report", publisher: ""),
+        ]
+        model.cloudProducts = ["9OTHERGAME01"]
+        model.compatibilityScores.games = ["9REPORTED001": [runtime: .init(score: 1, count: 2)],
+                                           "9REPORTED002": [runtime: .init(score: 1.5, count: 2)]]
+        XCTAssertEqual(model.libraryGames.count, 5, "The default is off")
+        model.libraryFocus = .filters
+        for _ in 0..<LibraryFilter.allCases.count { model.move(.down) }
+        XCTAssertEqual(model.libraryFocus, .hideScoreOne, "Down from the last filter")
+        XCTAssertEqual(model.libraryFilter, .installed)
+        XCTAssertFalse(model.scoreOneHidesAll)
+        model.confirm()
+        XCTAssertTrue(model.libraryGames.isEmpty)
+        XCTAssertTrue(model.scoreOneHidesAll)
+        model.setLibraryFilter(.all)
+        XCTAssertEqual(model.libraryGames.map(\.title), ["Reported 2", "No report"])
+        XCTAssertEqual(model.games(in: .owned).count, 2, "The counts change too")
+        model.move(.up)
+        XCTAssertEqual(model.libraryFocus, .filters)
+        model.tapHideScoreOne()
+        XCTAssertEqual(model.libraryGames.count, 5)
+        XCTAssertEqual(AppSettings.hideScoreOne, stored, "Demo mode does not store it")
+    }
+
     func testDpadReachesFiltersAndSearch() {
         let model = model()
         XCTAssertEqual(model.libraryFocus, .grid)

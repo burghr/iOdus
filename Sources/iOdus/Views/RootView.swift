@@ -306,6 +306,8 @@ struct RootContent: View {
                 return [.init(.a, "Show games"), .init(.b, model.librarySearch.isEmpty ? "Leave search" : "Clear")]
             case .filters:
                 return [.init(.a, "Show games"), .init(.b, "Back"), .init(.x, "Next filter"), .init(.y, "Search")]
+            case .hideScoreOne:
+                return [.init(.a, model.hideScoreOne ? "Turn off" : "Turn on"), .init(.b, "Back"), .init(.x, "Next filter"), .init(.y, "Search")]
             case .grid:
                 return [.init(.a, "Select"), .init(.b, "Back"), .init(.x, "Next filter"), .init(.y, "Search")]
             }

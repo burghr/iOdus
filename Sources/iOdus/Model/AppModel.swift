@@ -47,7 +47,7 @@ enum StoreFocus {
 }
 
 enum LibraryFocus {
-    case grid, filters, search
+    case grid, filters, hideScoreOne, search
 }
 
 enum LibraryFilter: String, CaseIterable {
@@ -229,7 +229,9 @@ final class AppModel: ObservableObject {
     @Published var homeIndex = [0, 0]
     @Published var libraryIndex = 0
     @Published var libraryFilter: LibraryFilter = .all
-    /// Where the focus is in the library: the grid, the filter list, or the search box.
+    /// The switch below the filters: hide the games whose tile has a 1.
+    @Published private(set) var hideScoreOne = AppSettings.hideScoreOne
+    /// Where the focus is in the library: the grid, the filter list, the switch below it, or the search box.
     @Published var libraryFocus: LibraryFocus = .grid
     @Published var librarySearch = ""
     @Published var detailIndex = 0
@@ -397,6 +399,12 @@ final class AppModel: ObservableObject {
     var libraryGames: [Game] { games(in: libraryFilter) }
 
     func games(in filter: LibraryFilter) -> [Game] {
+        let found = gamesWithScoreOne(in: filter)
+        return hideScoreOne ? found.filter { !hasScoreOne($0) } : found
+    }
+
+    /// The games of a filter and the search, before the switch hides the games with a 1.
+    private func gamesWithScoreOne(in filter: LibraryFilter) -> [Game] {
         let filtered: [Game]
         switch filter {
         case .all: filtered = games
@@ -407,6 +415,20 @@ final class AppModel: ObservableObject {
         let query = librarySearch.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty else { return filtered }
         return filtered.filter { Self.matches($0, query) }
+    }
+
+    /// True when the tile shows a 1: from player reports, or because iOdus cannot run the game.
+    func hasScoreOne(_ game: Game) -> Bool { tileScore(for: game).map { $0.score <= 1 } ?? false }
+
+    /// True when the page is empty only because the switch hides its games.
+    var scoreOneHidesAll: Bool {
+        hideScoreOne && libraryGames.isEmpty && !gamesWithScoreOne(in: libraryFilter).isEmpty
+    }
+
+    func toggleHideScoreOne() {
+        hideScoreOne.toggle()
+        libraryIndex = 0
+        if !demo { AppSettings.hideScoreOne = hideScoreOne }
     }
 
     /// Search in the title and the publisher, without case and accents.
@@ -544,6 +566,7 @@ final class AppModel: ObservableObject {
 
     func startDemo() {
         demo = true
+        hideScoreOne = false
         UserDefaults.standard.removePersistentDomain(forName: "iodus-demo")
         if let defaults = UserDefaults(suiteName: "iodus-demo") { reportSettings = GameReportSettings(defaults: defaults) }
         // Demo mode and tests never send a report.
@@ -1302,6 +1325,9 @@ final class AppModel: ObservableObject {
             case .filters:
                 if !libraryGames.isEmpty { libraryFocus = .grid }
                 return
+            case .hideScoreOne:
+                toggleHideScoreOne()
+                return
             case .grid:
                 break
             }
@@ -1575,6 +1601,11 @@ final class AppModel: ObservableObject {
         libraryFocus = .filters
     }
 
+    func tapHideScoreOne() {
+        libraryFocus = .hideScoreOne
+        toggleHideScoreOne()
+    }
+
     func tapLibrary(_ index: Int) {
         libraryFocus = .grid
         libraryIndex = index
@@ -1776,9 +1807,16 @@ final class AppModel: ObservableObject {
             let index = all.firstIndex(of: libraryFilter)!
             switch d {
             case .up: if index > 0 { setLibraryFilter(all[index - 1]) } else { libraryFocus = .search }
-            case .down: if index < all.count - 1 { setLibraryFilter(all[index + 1]) }
+            case .down: if index < all.count - 1 { setLibraryFilter(all[index + 1]) } else { libraryFocus = .hideScoreOne }
             case .right: if !libraryGames.isEmpty { libraryFocus = .grid }
             case .left: break
+            }
+            return
+        case .hideScoreOne:
+            switch d {
+            case .up: libraryFocus = .filters
+            case .right: if !libraryGames.isEmpty { libraryFocus = .grid }
+            default: break
             }
             return
         case .grid:
@@ -1789,6 +1827,8 @@ final class AppModel: ObservableObject {
             libraryFocus = .filters
             return
         }
+        // New scores can make the list shorter.
+        libraryIndex = min(libraryIndex, n - 1)
         switch d {
         case .left:
             if libraryIndex % c > 0 { libraryIndex -= 1 } else { libraryFocus = .filters }

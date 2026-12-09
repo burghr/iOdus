@@ -396,6 +396,12 @@ enum AppSettings {
         set { UserDefaults.standard.set(newValue, forKey: "vcRuntimeWanted") }
     }
 
+    /// The library hides the games with a compatibility score of 1. The default is off.
+    static var hideScoreOne: Bool {
+        get { UserDefaults.standard.bool(forKey: "libraryHideScoreOne") }
+        set { UserDefaults.standard.set(newValue, forKey: "libraryHideScoreOne") }
+    }
+
     /// Start in full screen. The default is off.
     static var startFullScreen: Bool {
         get { UserDefaults.standard.bool(forKey: startFullScreenKey) }
