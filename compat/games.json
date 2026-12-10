@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": 4,
+  "version": 5,
   "games": [
     {
       "title": "DIRT 5",
@@ -40,6 +40,12 @@
       "runtime": "crossover-26.3-d3dm4",
       "wineMono": true,
       "note": "Campaign only. Easy Anti-Cheat does not run on a Mac: turn on Play without Easy Anti-Cheat in the game settings (at your own risk), then choose Offline mode when the game cannot log in. For a good frame rate, use the Medium preset (45 to 50 FPS at 3840 × 2160 on an M5 Pro, without DLSS)."
+    },
+    {
+      "title": "Fallout 76 (PC)",
+      "ids": ["9NKGNMNK3K3Z"],
+      "why": "The game clips the cursor to the middle of the screen and unclips it in each frame. The Mac driver held back the mouse events for each change, so the mouse lagged and stopped at the edge of the screen. The Wine 11 runtime with winemac-cursor-clip-each-frame.patch fixes it (tested 2026-12-10). The FEX runtime has a normal mouse but a lower frame rate.",
+      "runtime": "crossover-26.3"
     }
   ]
 }
