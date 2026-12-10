@@ -1,0 +1,206 @@
+winemac.drv: keep a cursor clip that a game sets in each frame.
+
+Fallout 76 clips the cursor to the middle of the screen and then clips it to
+the full screen, in each frame. Each call waited for the main thread, which
+moved the cursor with a warp and updated the windows. After a warp and after
+each unclip, the driver ignored the older mouse events. The mouse lagged, and
+then many movements came at one time. The cursor also got to the edge of the
+screen, and the view stopped there.
+
+The clip now goes to the main thread without a wait, and the main thread
+applies only the newest rectangle. While a game asks for a clip again and
+again, the clip stays on; it goes off 0.25 s after the last request. A
+confinement clip makes no warp when the cursor is already in the rectangle,
+and its end does not discard mouse events.
+
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -18,6 +18,7 @@
+  * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
+  */
+ 
++#import <os/lock.h>
+ #import "cocoa_app.h"
+ #import "cocoa_cursorclipping.h"
+ #import "cocoa_event.h"
+@@ -1341,7 +1342,14 @@
+         if (![clipCursorHandler startClippingCursor:rect])
+             return FALSE;
+ 
+-        [self setCursorPosition:NSPointToCGPoint([self flippedMouseLocation:[NSEvent mouseLocation]])];
++        /* iOdus: a confinement clip does not need a warp when the cursor is
++           already in the clip rectangle. A warp makes macOS hold back mouse
++           events, and some games (for example Fallout 76) clip and unclip in
++           each frame. */
++        CGPoint location = NSPointToCGPoint([self flippedMouseLocation:[NSEvent mouseLocation]]);
++        if (![clipCursorHandler isKindOfClass:[WineConfinementClipCursorHandler class]] ||
++            !CGRectContainsPoint(clipCursorHandler.cursorClipRect, location))
++            [self setCursorPosition:location];
+ 
+         [self updateWindowsForCursorClipping];
+ 
+@@ -1356,7 +1364,10 @@
+         if (![clipCursorHandler stopClippingCursor])
+             return FALSE;
+ 
+-        lastSetCursorPositionTime = [[NSProcessInfo processInfo] systemUptime];
++        /* iOdus: the end of a confinement clip moves no cursor, so the mouse
++           events that came before it stay valid. */
++        if (![clipCursorHandler isKindOfClass:[WineConfinementClipCursorHandler class]])
++            lastSetCursorPositionTime = [[NSProcessInfo processInfo] systemUptime];
+ 
+         [self updateWindowsForCursorClipping];
+ 
+@@ -2825,8 +2836,98 @@
+     });
+ 
+     return ret;
++}
++
++/* iOdus: some games (for example Fallout 76) clip the cursor to the middle of
++   the screen and then unclip it, in each frame. On Windows the cursor stays in
++   the clip area. A clip change on the main thread in each frame holds back the
++   mouse events, and the cursor gets to the edge of the screen.
++
++   This code does not wait for the main thread, and the main thread applies
++   only the newest rectangle. While the game asks for a clip again and again,
++   the clip stays on. The clip goes off when no clip comes for CLIP_HOLD_TIME. */
++#define CLIP_HOLD_TIME 0.25
++
++static os_unfair_lock pending_clip_lock = OS_UNFAIR_LOCK_INIT;
++static CGRect pending_clip_rect;
++static BOOL pending_clip_scheduled;
++static CGRect last_clip_rect;           /* the last clip smaller than the desktop */
++static NSTimeInterval last_clip_time;   /* when it came, or 0 */
++static BOOL clip_recheck_pending;       /* main thread only */
++
++/* Whether a rectangle in Windows coordinates is smaller than the desktop. A
++   clip to the full desktop does not count as a clip. */
++static BOOL clip_rect_is_smaller_than_desktop(CGRect r)
++{
++    CGDirectDisplayID displays[16];
++    uint32_t count = 0, i;
++    CGRect rect;
++
++    if (CGRectIsInfinite(r)) return FALSE;
++    rect = cgrect_mac_from_win(r);
++    if (CGGetActiveDisplayList(16, displays, &count) != kCGErrorSuccess) return TRUE;
++    for (i = 0; i < count; i++)
++    {
++        if (!CGRectContainsRect(rect, CGDisplayBounds(displays[i])))
++            return TRUE;
++    }
++    return FALSE;
++}
++
++static void schedule_clip_update(void);
++
++/* Runs on the main thread. */
++static void apply_pending_clip(void)
++{
++    WineApplicationController* controller = [WineApplicationController sharedController];
++    NSTimeInterval now = [[NSProcessInfo processInfo] systemUptime];
++    NSTimeInterval clip_time;
++    CGRect rect, clip_rect;
++    BOOL clipping;
++
++    os_unfair_lock_lock(&pending_clip_lock);
++    rect = pending_clip_rect;
++    clip_rect = last_clip_rect;
++    clip_time = last_clip_time;
++    pending_clip_scheduled = FALSE;
++    os_unfair_lock_unlock(&pending_clip_lock);
++
++    clipping = clip_rect_is_smaller_than_desktop(rect);
++    if (!clipping && clip_time && now - clip_time < CLIP_HOLD_TIME)
++    {
++        /* The game asked for a clip a short time ago: keep it. */
++        rect = clip_rect;
++        clipping = TRUE;
++        if (!clip_recheck_pending)
++        {
++            clip_recheck_pending = TRUE;
++            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(CLIP_HOLD_TIME * NSEC_PER_SEC)),
++                           dispatch_get_main_queue(), ^{
++                clip_recheck_pending = FALSE;
++                schedule_clip_update();
++            });
++        }
++    }
++
++    if (clipping)
++        [controller startClippingCursor:cgrect_mac_from_win(rect)];
++    else
++        [controller stopClippingCursor];
+ }
+ 
++static void schedule_clip_update(void)
++{
++    BOOL schedule;
++
++    os_unfair_lock_lock(&pending_clip_lock);
++    schedule = !pending_clip_scheduled;
++    pending_clip_scheduled = TRUE;
++    os_unfair_lock_unlock(&pending_clip_lock);
++
++    if (schedule)
++        OnMainThreadAsync(^{ apply_pending_clip(); });
++}
++
+ /***********************************************************************
+  *              macdrv_clip_cursor
+  *
+@@ -2836,42 +2937,19 @@
+  */
+ int macdrv_clip_cursor(CGRect r)
+ {
+-    __block int ret;
++    BOOL smaller = clip_rect_is_smaller_than_desktop(r);
+ 
+-    OnMainThread(^{
+-        WineApplicationController* controller = [WineApplicationController sharedController];
+-        BOOL clipping = FALSE;
+-        CGRect rect = r;
++    os_unfair_lock_lock(&pending_clip_lock);
++    pending_clip_rect = r;
++    if (smaller)
++    {
++        last_clip_rect = r;
++        last_clip_time = [[NSProcessInfo processInfo] systemUptime];
++    }
++    os_unfair_lock_unlock(&pending_clip_lock);
+ 
+-        if (!CGRectIsInfinite(rect))
+-            rect = cgrect_mac_from_win(rect);
+-
+-        if (!CGRectIsInfinite(rect))
+-        {
+-            NSRect nsrect = NSRectFromCGRect(rect);
+-            NSScreen* screen;
+-
+-            /* Convert the rectangle from top-down coords to bottom-up. */
+-            [controller flipRect:&nsrect];
+-
+-            clipping = FALSE;
+-            for (screen in [NSScreen screens])
+-            {
+-                if (!NSContainsRect(nsrect, [screen frame]))
+-                {
+-                    clipping = TRUE;
+-                    break;
+-                }
+-            }
+-        }
+-
+-        if (clipping)
+-            ret = [controller startClippingCursor:rect];
+-        else
+-            ret = [controller stopClippingCursor];
+-    });
+-
+-    return ret;
++    schedule_clip_update();
++    return 1;
+ }
+ 
+ /***********************************************************************
