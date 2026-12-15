@@ -76,8 +76,8 @@ struct RuntimeDownload: Sendable, Equatable, Identifiable {
         var download = RuntimeDownload(
             id: "crossover-26.3", name: "CrossOver 26.3 Wine", wineVersion: "11.0", release: 9,
             url: URL(string: "https://github.com/burghr/iOdus/releases/download/v0.1.23/crossover-26.3-9.tar.xz")!,
-            sha256: "ecfb67e990f06ab9f6da6e9352db8a89147d69dec76966317fa3f37782ce8d46",
-            size: 286_070_616, unpackedBytes: 1_600_000_000)
+            sha256: "bc9376d65e1d6c25a7b1608fd484f057b2abe68445f244c1903e9a5a44fdde8d",
+            size: 286_080_920, unpackedBytes: 1_600_000_000)
         download.d3dmetal = d3dmetal3
         return download
     }()
