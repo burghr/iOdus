@@ -18,6 +18,7 @@ CrossOver 26.3, in name order. A patch that is already in the tree is skipped.
 | `highball-0035-ws2_32-sio-udp-netreset-from-upstream.patch` | Highball engine 0035, a backport of upstream Wine 19d5fbd382 (Mikhail Zhadanov) | Wine refused `SIO_UDP_NETRESET`, which Forza Horizon 6 sets on the same socket. |
 | `fh6onmac-0022-mmdevapi-spatial-static-object-order.patch` | [FH6-on-Mac](https://github.com/EDM115/FH6-on-Mac) 0022 | The static objects of a spatial audio stream (7.1, 7.1.4) were given their channels in the wrong order, so side and back channels were swapped. |
 | `fh6onmac-0023-winecoreaudio-spatial-mixer-for-surround-beds.patch` | FH6-on-Mac 0023 | Core Audio plays only front left and right of a surround stream on a stereo device; Forza Horizon 6 lost its engine sound and dialogue. A surround stream on a device with fewer channels now goes through `AUSpatialMixer`. `HB_SPATIAL=0` turns it off. |
+| `winhttp-xcurl-options.patch` | Upstream Wine [22aedfab35](https://gitlab.winehq.org/wine/wine/-/commit/22aedfab35d1f4ef0e9bbaf2418d8ae0eeb787d3) and [cefdd9ebe6](https://gitlab.winehq.org/wine/wine/-/commit/cefdd9ebe60188f3f021d9eb85b0fe7df01ad13a), with decompression input checks from later Wine | XCurl abandons requests when WinHTTP rejects decompression or IPv6 fast fallback. Subnautica 2 Game Preview failed to sign in to Sonar and could not create a friend code. |
 
 The Highball patches are unchanged copies. Like Wine, they are under the
 GNU LGPL 2.1 or later (the Highball engine repository is LGPL-2.1). Thanks to
@@ -36,3 +37,7 @@ and run it with the Wine runtime being tested in a disposable `WINEPREFIX`.
 Before patch 0019, the filtered read fails with error 1168 even though its count
 is 1; after the patch it succeeds, while the missing-credential check still
 returns error 1168 and count 0.
+
+The local regression probe `scripts/wine11-tests/winhttp-options.c` checks both
+XCurl options and rejects malformed input. It creates WinHTTP handles without
+sending requests. Build it with MinGW and run it in a disposable `WINEPREFIX`.

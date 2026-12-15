@@ -1,0 +1,56 @@
+winhttp: Accept XCurl's decompression and IPv6 fallback options.
+
+Derived from Wine 22aedfab35d1 (Paul Gofman) and cefdd9ebe601
+(Hans Leidekker), with decompression input checks from later Wine.
+Both are compatibility stubs. WinHTTP still decides when to connect
+and does not advertise compression it cannot decode.
+
+--- a/dlls/winhttp/session.c
++++ b/dlls/winhttp/session.c
+@@ -278,6 +278,15 @@
+         session->websocket_send_buffer_size = buffer_size;
+         return TRUE;
+     }
++
++    case WINHTTP_OPTION_IPV6_FAST_FALLBACK:
++        if (buflen != sizeof(BOOL))
++        {
++            SetLastError( ERROR_INSUFFICIENT_BUFFER );
++            return FALSE;
++        }
++        FIXME( "WINHTTP_OPTION_IPV6_FAST_FALLBACK: %d stub.\n", *(BOOL *)buffer );
++        return TRUE;
+ 
+     default:
+         FIXME( "unimplemented option %lu\n", option );
+@@ -1452,6 +1461,30 @@
+         hdr->context = *(DWORD_PTR *)buffer;
+         return TRUE;
+     }
++    case WINHTTP_OPTION_DECOMPRESSION:
++    {
++        DWORD flags;
++
++        if (hdr->type != WINHTTP_HANDLE_TYPE_SESSION && hdr->type != WINHTTP_HANDLE_TYPE_REQUEST)
++        {
++            SetLastError( ERROR_WINHTTP_INCORRECT_HANDLE_TYPE );
++            return FALSE;
++        }
++        if (buflen != sizeof(flags))
++        {
++            SetLastError( ERROR_INSUFFICIENT_BUFFER );
++            return FALSE;
++        }
++        flags = *(DWORD *)buffer;
++        if (flags & ~WINHTTP_DECOMPRESSION_FLAG_ALL)
++        {
++            SetLastError( ERROR_INVALID_PARAMETER );
++            return FALSE;
++        }
++        FIXME( "WINHTTP_OPTION_DECOMPRESSION %#lx stub.\n", flags );
++        return TRUE;
++    }
++
+     default:
+         if (hdr->vtbl->set_option) ret = hdr->vtbl->set_option( hdr, option, buffer, buflen );
+         else
