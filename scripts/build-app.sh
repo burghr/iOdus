@@ -30,7 +30,7 @@ case "$REPORT_KEY" in
   *[!A-Za-z0-9-]*) echo "The report key can have only letters, digits, and '-'." >&2; exit 1 ;;
 esac
 APP="$ROOT/build/iOdus.app"
-DLLS="xgameruntime.dll windows.web.dll twinapi.appcore.dll iodus_wintypes.dll api-ms-win-core-psm-appnotify-l1-1-0.dll api-ms-win-core-debug-minidump-l1-1-0.dll d3d11.dll winhttp.dll"
+DLLS="xgameruntime.dll windows.web.dll twinapi.appcore.dll iodus_wintypes.dll api-ms-win-core-psm-appnotify-l1-1-0.dll api-ms-win-core-debug-minidump-l1-1-0.dll d3d11.dll winhttp.dll iodus_mft_stub.dll"
 
 for f in "$BACKEND" "$LOCK" "$ROOT/Resources/AppIcon.icns"; do
   [ -f "$f" ] || { echo "Missing: $f" >&2; exit 1; }

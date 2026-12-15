@@ -25,6 +25,26 @@ fi
 EXE=${1:-}
 STAGED=0
 
+# GDK games whose executable lives in a subdirectory (e.g. eFootball) still
+# expect DLLs from the package root (like XCurl.dll) to be on the DLL search path.
+if [ -n "$EXE" ]; then
+  EXE_DIR=$(dirname "$EXE")
+  SEARCH_DIR=$EXE_DIR
+  while [ "$SEARCH_DIR" != "/" ] && [ "$SEARCH_DIR" != "." ]; do
+    case $(basename "$SEARCH_DIR") in
+      .xodus-chain-*|.xodus-offline-*)
+        if [ "$SEARCH_DIR" != "$EXE_DIR" ]; then
+          WIN_ROOT="Z:$(printf '%s' "$SEARCH_DIR" | tr '/' '\\')"
+          WINEPATH="${WIN_ROOT}${WINEPATH:+;$WINEPATH}"
+          export WINEPATH
+        fi
+        break
+        ;;
+    esac
+    SEARCH_DIR=$(dirname "$SEARCH_DIR")
+  done
+fi
+
 if [ -n "${IODUS_PLAYFAB_PROXY:-}" ] && [ -f "$IODUS_PLAYFAB_PROXY" ] && [ -n "$EXE" ]; then
   VIEW=$(dirname "$EXE")
   case $(basename "$VIEW") in

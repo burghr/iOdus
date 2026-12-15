@@ -146,6 +146,9 @@ configure_and_build() {
   mkdir -p "$OUT/compat"
   x86_64-w64-mingw32-gcc -shared -O2 -Wall -Wextra -Wl,--no-insert-timestamp -o "$OUT/compat/PlayFabGameSave.dll" \
     "$COMPAT/nexus-playfab-save-folder.c" "$COMPAT/nexus-playfab-session.c" "$COMPAT/nexus-playfab-save-folder.def"
+  # Minimal Media Foundation MFT stub (H.264 + AAC) for runtimes without winegstreamer.dll.
+  x86_64-w64-mingw32-gcc -shared -O2 -Wall -o "$OUT/iodus_mft_stub.dll" \
+    "$COMPAT/winegstreamer-stub.c" "$COMPAT/winegstreamer-stub.def" -lole32 -luuid
   for f in "$OUT"/*.dll "$OUT"/compat/*.dll; do
     file -b "$f" | grep -q "PE32+ executable.*x86-64" || { echo "Not a 64-bit Windows DLL: $f" >&2; exit 1; }
   done
