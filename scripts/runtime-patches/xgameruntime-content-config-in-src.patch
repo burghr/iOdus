@@ -1,0 +1,89 @@
+xgameruntime: Find the MicrosoftGame.config of an add-on in SRC.
+
+The add-ons of Persona 3 Reload keep this file in SRC, so the runtime ignored
+them. Also write a warning with the reason for each package that is ignored.
+
+--- a/dlls/xgameruntime/xpackage_content.h
++++ b/dlls/xgameruntime/xpackage_content.h
+@@ -230,20 +230,40 @@
+     return valid;
+ }
+ 
++/* Some add-ons keep their MicrosoftGame.config in SRC and the appxmanifest.xml in
++ * the root (Persona 3 Reload). Their layout file maps the root to SRC. */
++static xmlDocPtr content_read_config( const WCHAR *path )
++{
++    static const WCHAR *const names[] = { L"MicrosoftGame.config", L"SRC\\MicrosoftGame.config" };
++    WCHAR file[MAX_PATH];
++    UINT i;
++    for (i = 0; i < ARRAY_SIZE(names); i++)
++        if (content_join(path, names[i], file) && GetFileAttributesW(file) != INVALID_FILE_ATTRIBUTES)
++            return content_read_xml(file);
++    return NULL;
++}
++
+ static BOOL content_load( const WCHAR *path, struct content_package *package )
+ {
+     WCHAR file[MAX_PATH];
+     xmlDocPtr config = NULL, manifest = NULL;
+     xmlNodePtr game, appx, identity, other, dependency, node;
+     char value[256], version[64];
++    const char *reason = "path too long";
+     BOOL ok = FALSE;
+     memset(package, 0, sizeof(*package));
+     if (wcslen(path) >= MAX_PATH) return FALSE;
+     wcscpy(package->path, path);
+-    if (!content_join(path, L"MicrosoftGame.config", file) || !(config = content_read_xml(file)) ||
+-        !content_join(path, L"appxmanifest.xml", file) || !(manifest = content_read_xml(file))) goto done;
++    if (!content_join(path, L"appxmanifest.xml", file)) goto done;
++    manifest = content_read_xml(file);
++    config = content_read_config(path);
++    reason = "no valid appxmanifest.xml";
++    if (!manifest) goto done;
++    reason = "no valid MicrosoftGame.config";
++    if (!config) goto done;
+     game = xmlDocGetRootElement(config); appx = xmlDocGetRootElement(manifest);
+     if (!game || strcmp((char *)game->name, "Game") || !appx || strcmp((char *)appx->name, "Package")) goto done;
++    reason = "the identity or the StoreId is not valid";
+     identity = content_child(game, "Identity"); other = content_child(appx, "Identity");
+     if (!content_text(identity, "Name", package->identity, sizeof(package->identity)) ||
+         !content_text(other, "Name", value, sizeof(value)) || strcmp(package->identity, value) ||
+@@ -256,10 +276,12 @@
+     other = content_child(content_child(appx, "Dependencies"), "MainPackageDependency");
+     if (dependency || other)
+     {
++        reason = "the dependency on the main package is not valid";
+         if (!content_text(dependency, "Name", package->dependency, sizeof(package->dependency)) ||
+             !content_text(other, "Name", value, sizeof(value)) || strcmp(package->dependency, value) ||
+             content_child(game, "Executables") || content_child(appx, "Applications")) goto done;
+         package->content = TRUE;
++        reason = "the allowed products are not valid";
+         node = content_child(game, "AllowedProducts");
+         for (node = node ? node->children : NULL; node; node = node->next)
+             if (node->type == XML_ELEMENT_NODE && !strcmp((char *)node->name, "AllowedProduct"))
+@@ -267,15 +289,23 @@
+                 if (package->allowed_count == CONTENT_MAX_IDS || !content_text(node, NULL, value, sizeof(value)) || !content_id(value)) goto done;
+                 strcpy(package->allowed[package->allowed_count++], value);
+             }
+-        if (!package->allowed_count || !content_load_layout(package)) goto done;
++        if (!package->allowed_count) goto done;
++        reason = "the layout file is not valid, or files are missing";
++        if (!content_load_layout(package)) goto done;
+     }
+-    else if (!content_child(game, "Executables") && !content_child(appx, "Applications")) goto done;
++    else
++    {
++        reason = "not an add-on and not a game";
++        if (!content_child(game, "Executables") && !content_child(appx, "Applications")) goto done;
++    }
+     node = content_child(game, "ShellVisuals");
+     content_text(node, "DefaultDisplayName", package->display, sizeof(package->display));
+     content_text(node, "Description", package->description, sizeof(package->description));
+     content_text(node, "PublisherDisplayName", package->publisher, sizeof(package->publisher));
+     ok = TRUE;
+ done:
++    /* A folder with neither file is not a package. */
++    if (!ok && (config || manifest)) WARN("ignoring the package in %s: %s.\n", debugstr_w(path), reason);
+     if (config) xmlFreeDoc(config);
+     if (manifest) xmlFreeDoc(manifest);
+     return ok;
