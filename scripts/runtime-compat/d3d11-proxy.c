@@ -13,6 +13,13 @@
  * table address (tested: swap chain, render target view, Present, and
  * QueryInterface for IDXGIDevice and ID3D11Device1 work).
  *
+ * Unity decodes a video on its own D3D11 device and moves the frames to the
+ * device of the game with shared textures. D3DMetal has no shared textures
+ * (GetSharedHandle: E_NOTIMPL), so the video was black (Hollow Knight: Silksong).
+ * When D3D11CreateDevice refuses the video device, Unity decodes in software,
+ * and the video works. Only Unity games: another engine could use the video
+ * flag for its main device.
+ *
  * Install: system32\d3d11.dll with the DLL override d3d11=native,builtin. */
 #include <windows.h>
 #include <d3d11.h>
@@ -98,11 +105,17 @@ static void fix_device(ID3D11Device *device)
     ReleaseSRWLockExclusive(&lock);
 }
 
+static BOOL is_unity_video_device(UINT flags)
+{
+    return (flags & D3D11_CREATE_DEVICE_VIDEO_SUPPORT) && GetModuleHandleW(L"UnityPlayer.dll");
+}
+
 HRESULT WINAPI D3D11CreateDevice(IDXGIAdapter *adapter, D3D_DRIVER_TYPE type, HMODULE sw, UINT flags,
                                  const D3D_FEATURE_LEVEL *levels, UINT count, UINT sdk, ID3D11Device **device,
                                  D3D_FEATURE_LEVEL *level, ID3D11DeviceContext **context)
 {
     HRESULT hr;
+    if (is_unity_video_device(flags)) return DXGI_ERROR_UNSUPPORTED;
     if (!load_real()) return E_FAIL;
     hr = real_create(adapter, type, sw, flags, levels, count, sdk, device, level, context);
     if (SUCCEEDED(hr) && device) fix_device(*device);

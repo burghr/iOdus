@@ -4,6 +4,7 @@
 #
 # Stages (run all, or one with STAGE=<name>):
 #   source  check and extract the pinned CrossOver source archive
+#   gstreamer  check and unpack the official GStreamer packages (x86_64 and arm64)
 #   deps    build GMP, Nettle, GnuTLS, FreeType, and SDL2 (x86_64, shared) into deps/
 #   wine    configure and build Wine (x86_64 host; 64-bit and 32-bit Windows programs
 #           through the new WoW64 mode, for example 32-bit installers)
@@ -48,7 +49,28 @@ SDL2_VERSION=2.32.10
 SDL2_URL=https://github.com/libsdl-org/SDL/releases/download/release-$SDL2_VERSION/SDL2-$SDL2_VERSION.tar.gz
 SDL2_SHA256=5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165
 
+# GStreamer decodes the videos of games that use Media Foundation (winegstreamer).
+# The official packages are unpacked, not installed. The runtime gets a small part
+# (scripts/gstreamer-subset.py). The packages have no Apple signature; compare the
+# PGP signature (.asc) before you change the version.
+GST_VERSION=1.28.9
+GST_URL=https://gstreamer.freedesktop.org/data/pkg/osx/$GST_VERSION
+GST_SHA256=05d27c8e9b4374bbcf1788cf1604bb4b1a4bdcbdc13bc37b67d3a225c8aa86a6
+GST_DEVEL_SHA256=54e27ccc9af096f7f12cff32b6111b7f1b867d968cb8888e80719ad46a97c777
+# The sources of the LGPL parts that the runtime contains. The versions of the last
+# three are from the recipes of cerbero $GST_VERSION, the GStreamer build system.
+GST_SOURCES="
+6dbf744f583131a34845cc641e803843766a9ba80ce00378a9043fd6d8d5fb38 https://gstreamer.freedesktop.org/src/gstreamer/gstreamer-1.28.9.tar.xz
+c1fda668b520e6aef763c0eb962c032c9fe52bce322e8b00c69b4e9e847bddc1 https://gstreamer.freedesktop.org/src/gst-plugins-base/gst-plugins-base-1.28.9.tar.xz
+e518cd97483706a252e95e60312a22d23dec6f5e7673af6f5bde719c3a9ca7f4 https://gstreamer.freedesktop.org/src/gst-plugins-good/gst-plugins-good-1.28.9.tar.xz
+4a4e0b7bf84f868378c48f143a7ac3a98923b488a5b74f1a35ba46bc3c43f6b1 https://gstreamer.freedesktop.org/src/gst-plugins-bad/gst-plugins-bad-1.28.9.tar.xz
+37dd0877fe964cd15e9a2710b044a1830fb1bd93652a6d0cb6b8b2dff187c709 https://download.gnome.org/sources/glib/2.82/glib-2.82.4.tar.xz
+3c8919243707951cac0e3c39bbf28653bcaffc43c98ff16801a27350db8f0f21 https://downloads.sourceforge.net/project/mpg123/mpg123/1.32.7/mpg123-1.32.7.tar.bz2
+f7a1cbd7579baaf575c66f9d99fb6295e9b0684a28b095967cfda17857595303 https://github.com/frida/proxy-libintl/archive/refs/tags/0.5.tar.gz
+"
+
 SRC=$WORK/src/sources
+GST=$WORK/gstreamer
 DEPS=$WORK/deps
 BUILD=$WORK/build
 LOGS=$WORK/logs
@@ -91,6 +113,38 @@ stage_source() {
     tar -xzf "SDL2-$SDL2_VERSION.tar.gz"
   fi
   echo "== Source $VERSION ready"
+}
+
+# download <SHA-256> <URL> <file>: keep a file that is already there, and check it.
+download() {
+  [ -f "$3" ] || { curl -sSfL -o "$3.part" "$2" && mv "$3.part" "$3"; } || { echo "Download failed: $2" >&2; exit 1; }
+  echo "$1  $3" | shasum -a 256 -c - >/dev/null || { echo "Checksum mismatch: $3" >&2; exit 1; }
+}
+
+# The file name of a GStreamer source archive. GitHub names its archive only "0.5.tar.gz".
+gst_source_file() { case "$1" in */proxy-libintl/*) echo "proxy-libintl-$(basename "$1")" ;; *) basename "$1" ;; esac; }
+
+stage_gstreamer() {
+  mkdir -p "$WORK/src/gstreamer"; cd "$WORK/src/gstreamer"
+  download "$GST_SHA256" "$GST_URL/gstreamer-1.0-$GST_VERSION-universal.pkg" runtime.pkg
+  download "$GST_DEVEL_SHA256" "$GST_URL/gstreamer-1.0-devel-$GST_VERSION-universal.pkg" devel.pkg
+  echo "$GST_SOURCES" | while read -r sha url; do
+    [ -z "$sha" ] || download "$sha" "$url" "$(gst_source_file "$url")"
+  done
+  if [ "$(cat "$GST/version" 2>/dev/null)" != "$GST_VERSION" ]; then
+    rm -rf "$GST" unpacked; mkdir -p "$GST" unpacked
+    pkgutil --expand-full runtime.pkg unpacked/runtime
+    pkgutil --expand-full devel.pkg unpacked/devel
+    for pkg in unpacked/*/*.pkg; do
+      case "$pkg" in *gpl*) continue ;; esac   # The runtime uses no GPL plugin.
+      for part in lib include share/licenses; do
+        [ ! -d "$pkg/Payload/$part" ] || ditto "$pkg/Payload/$part" "$GST/$part"
+      done
+    done
+    rm -rf unpacked
+    echo "$GST_VERSION" > "$GST/version"
+  fi
+  echo "== GStreamer $GST_VERSION ready"
 }
 
 # configure + make + make install for one autotools project, in a copy of its source.
@@ -166,8 +220,10 @@ stage_wine() {
     GNUTLS_CFLAGS="-I$DEPS/include" GNUTLS_LIBS="-L$DEPS/lib -lgnutls" \
     FREETYPE_CFLAGS="-I$DEPS/include/freetype2" FREETYPE_LIBS="-L$DEPS/lib -lfreetype" \
     SDL2_CFLAGS="-I$DEPS/include/SDL2" SDL2_LIBS="-L$DEPS/lib -lSDL2" \
+    GSTREAMER_CFLAGS="-I$GST/include/gstreamer-1.0 -I$GST/include/glib-2.0 -I$GST/lib/glib-2.0/include" \
+    GSTREAMER_LIBS="-L$GST/lib -lgstvideo-1.0 -lgstaudio-1.0 -lgsttag-1.0 -lgstbase-1.0 -lgstreamer-1.0 -lgobject-2.0 -lglib-2.0" \
     "$SRC/wine/configure" --prefix="$WORK/install" --enable-archs=i386,x86_64 --disable-tests \
-    --without-x --without-wayland --without-gstreamer --without-vulkan \
+    --without-x --without-wayland --with-gstreamer --without-vulkan \
     --without-oss --without-alsa --without-pulse --without-capi --without-cups --without-gphoto \
     --without-sane --without-krb5 --without-netapi --without-pcap --without-usb --without-v4l2 --without-udev
   grep -E "gnutls|freetype|sdl" "$LOGS/wine-configure.log" | grep -i "configure: " || true
@@ -223,6 +279,8 @@ stage_assemble() {
     codesign --force -s - "$f" 2>/dev/null
   done
 
+  python3 "$(dirname "$SCRIPT")/gstreamer-subset.py" "$GST" "$OUT"
+
   # CrossOver's Wine 11.0 has stub versions of windows.web (Windows.Data.Json),
   # twinapi.appcore, and wintypes; the Xbox sign-in then fails with E_NOTIMPL.
   # The Xodus versions replace them as built-in DLLs. (A copy in system32 does
@@ -250,12 +308,17 @@ stage_assemble() {
   "wine": "bin/wine",
   "wineserver": "bin/wineserver",
   "libraries": "lib",
-  "components": ["xgameruntime.dll", "api-ms-win-core-psm-appnotify-l1-1-0.dll"],
-  "overrides": {"api-ms-win-core-psm-appnotify-l1-1-0": "native"},
+  "components": ["xgameruntime.dll", "api-ms-win-core-psm-appnotify-l1-1-0.dll", "d3d11.dll"],
+  "overrides": {"api-ms-win-core-psm-appnotify-l1-1-0": "native", "d3d11": "native,builtin"},
   "register": ["windows.web.dll"],
   "propertySet": "wintypes.dll",
   "inputGate": true,
-  "environment": {"CX_APPLEGPTK_LIBD3DSHARED_PATH": "{root}/lib/external/libd3dshared.dylib"},
+  "environment": {
+    "CX_APPLEGPTK_LIBD3DSHARED_PATH": "{root}/lib/external/libd3dshared.dylib",
+    "GST_PLUGIN_SYSTEM_PATH_1_0": "{root}/lib/gstreamer/plugins",
+    "GST_REGISTRY_1_0": "{prefix}/gstreamer-registry.bin",
+    "GST_REGISTRY_FORK": "no"
+  },
   "d3dmetal": {"windows": [$(json_list "$D3DMETAL_WINDOWS")], "unix": [$(json_list "$D3DMETAL_UNIX")]}
 }
 JSON
@@ -286,7 +349,10 @@ licenses() { # runtime folder
 
 This runtime is free software. It contains Wine (LGPL 2.1 or later), GnuTLS
 (LGPL 2.1 or later), Nettle and GMP (LGPL 3 or GPL 2), FreeType (FreeType
-License or GPL 2), and SDL2 (zlib License). The license texts are in LICENSES/.
+License or GPL 2), and SDL2 (zlib License). It also contains a part of GStreamer
+$GST_VERSION (LGPL 2 or later) in lib/gstreamer, with GLib and proxy-libintl (LGPL 2 or
+later), mpg123 (LGPL 2.1 or later), Orc, PCRE2, libffi, zlib, and MoltenVK (BSD, MIT,
+zlib, and Apache 2.0 licenses). The license texts are in LICENSES/.
 
 It was built with scripts/build-wine-runtime.sh of iOdus (release $RUNTIME_RELEASE,
 script SHA-256 $SCRIPT_SHA) from these exact source archives:
@@ -297,6 +363,13 @@ script SHA-256 $SCRIPT_SHA) from these exact source archives:
 | nettle-3.10.tar.gz | $NETTLE_SHA256 | $NETTLE_URL |
 | freetype-2.13.3.tar.xz | $FREETYPE_SHA256 | $FREETYPE_URL |
 | SDL2-$SDL2_VERSION.tar.gz | $SDL2_SHA256 | $SDL2_URL |
+$(echo "$GST_SOURCES" | while read -r sha url; do [ -z "$sha" ] || echo "| $(gst_source_file "$url") | $sha | $url |"; done)
+
+The files in lib/gstreamer are from the official GStreamer package for macOS
+(gstreamer-1.0-$GST_VERSION-universal.pkg, SHA-256 $GST_SHA256). Only the
+x86_64 part was kept, and the library search paths were changed (scripts/gstreamer-subset.py).
+The GStreamer project builds the package with cerbero $GST_VERSION:
+https://gitlab.freedesktop.org/gstreamer/cerbero
 
 The Wine source is sources/wine in the CrossOver archive (Wine 11.0 with the
 CodeWeavers changes), plus the iOdus patches in wine11-patches/ of the release
@@ -349,6 +422,9 @@ stage_package() {
   (cd "$REL" && shasum -a 256 "$NAME.tar.xz" > "$NAME.tar.xz.sha256")
   cp "$WORK/src/$ARCHIVE" "$WORK/src/nettle-3.10.tar.gz" "$WORK/src/freetype-2.13.3.tar.xz" \
     "$WORK/src/SDL2-$SDL2_VERSION.tar.gz" "$REL/"
+  echo "$GST_SOURCES" | while read -r sha url; do
+    [ -z "$sha" ] || cp "$WORK/src/gstreamer/$(gst_source_file "$url")" "$REL/"
+  done
   cp "$OUT/SOURCES.md" "$REL/SOURCES.md"
   mkdir -p "$REL/wine11-patches" && cp "$PATCHES"/*.patch "$REL/wine11-patches/"
   ls -l "$REL"
@@ -357,8 +433,9 @@ stage_package() {
 }
 
 case "$STAGE" in
-  all) stage_source; stage_deps; stage_wine; stage_assemble ;;
+  all) stage_source; stage_gstreamer; stage_deps; stage_wine; stage_assemble ;;
   source) stage_source ;;
+  gstreamer) stage_gstreamer ;;
   deps) stage_deps ;;
   wine) stage_wine ;;
   wine-make) stage_wine_make ;;

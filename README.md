@@ -386,7 +386,8 @@ server or injected answers.
   under the iOdus license.
 - **Wine 11 runtime:** Wine and the CodeWeavers changes (LGPL 2.1 or later),
   GnuTLS (LGPL 2.1 or later), Nettle and GMP (LGPL 3 or GPL 2), FreeType
-  (FreeType License or GPL 2), and SDL2 (zlib License). The runtime package has the license texts and a
+  (FreeType License or GPL 2), SDL2 (zlib License), and a part of GStreamer
+  (LGPL 2 or later) with its libraries. The runtime package has the license texts and a
   source offer (`LICENSES/` and `SOURCES.md`).
 - **Xbox runtime DLLs:** built from the Xodus Wine source (LGPL 2.1 or later) with
   the patches in `scripts/nexus-runtime-patches/` and `scripts/runtime-patches/`.

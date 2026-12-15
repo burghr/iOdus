@@ -1,0 +1,77 @@
+winegstreamer: Copy a frame with padded rows to the default layout.
+
+A decoder can add padding to the rows of a frame and describe the layout in a
+GstVideoMeta. VideoToolbox does this: its rows have 1920 pixels for a video that
+is 1916 pixels wide. The PE side reads the frame with the default layout of the
+caps, so the picture was skewed.
+
+--- a/dlls/winegstreamer/wg_parser.c
++++ b/dlls/winegstreamer/wg_parser.c
+@@ -706,6 +706,58 @@
+     }
+     gst_event_unref(event);
+     return TRUE;
++}
++
++/* A decoder can add padding to the rows of a frame and describe the layout in a
++ * GstVideoMeta. VideoToolbox does this: its rows have 1920 pixels for a 1916 pixel
++ * wide video. The PE side reads the buffer with the default layout of the caps, so
++ * copy such a frame to a buffer with that layout. Takes the reference to buffer. */
++static GstBuffer *buffer_to_default_layout(GstPad *pad, GstBuffer *buffer)
++{
++    GstVideoFrame src, dst;
++    GstVideoMeta *meta;
++    GstVideoInfo info;
++    GstBuffer *copy;
++    bool same, ok;
++    GstCaps *caps;
++    guint i;
++
++    if (!(meta = gst_buffer_get_video_meta(buffer)) || !(caps = gst_pad_get_current_caps(pad)))
++        return buffer;
++    ok = gst_structure_has_name(gst_caps_get_structure(caps, 0), "video/x-raw")
++            && gst_video_info_from_caps(&info, caps);
++    gst_caps_unref(caps);
++    if (!ok)
++        return buffer;
++
++    same = meta->n_planes == GST_VIDEO_INFO_N_PLANES(&info);
++    for (i = 0; same && i < meta->n_planes; ++i)
++        same = meta->stride[i] == GST_VIDEO_INFO_PLANE_STRIDE(&info, i)
++                && meta->offset[i] == GST_VIDEO_INFO_PLANE_OFFSET(&info, i);
++    if (same)
++        return buffer;
++
++    if (!(copy = gst_buffer_new_allocate(NULL, GST_VIDEO_INFO_SIZE(&info), NULL)))
++        return buffer;
++    ok = false;
++    if (gst_video_frame_map(&src, &info, buffer, GST_MAP_READ))
++    {
++        if (gst_video_frame_map(&dst, &info, copy, GST_MAP_WRITE))
++        {
++            ok = gst_video_frame_copy(&dst, &src);
++            gst_video_frame_unmap(&dst);
++        }
++        gst_video_frame_unmap(&src);
++    }
++    if (!ok)
++    {
++        GST_WARNING("Failed to copy frame %p to the default layout.", buffer);
++        gst_buffer_unref(copy);
++        return buffer;
++    }
++    gst_buffer_copy_into(copy, buffer, GST_BUFFER_COPY_FLAGS | GST_BUFFER_COPY_TIMESTAMPS, 0, -1);
++    gst_buffer_unref(buffer);
++    return copy;
+ }
+ 
+ static GstFlowReturn sink_chain_cb(GstPad *pad, GstObject *parent, GstBuffer *buffer)
+@@ -715,6 +767,8 @@
+ 
+     GST_LOG("stream %p, buffer %p.", stream, buffer);
+ 
++    buffer = buffer_to_default_layout(pad, buffer);
++
+     pthread_mutex_lock(&parser->mutex);
+ 
+     if (!stream->has_buffer)
