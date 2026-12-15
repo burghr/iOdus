@@ -268,6 +268,8 @@ final class AppModel: ObservableObject {
     /// The focused row of the Compatibility page (compatibilityRows).
     @Published var compatibilityIndex = 0
     @Published var compatibilityScores = CompatibilityScores()
+    /// The last scores from the service, without the scores of this Mac (showScores).
+    var serviceScores = CompatibilityScores()
     /// The focused section of the page with the changes; the last row opens the recipe file.
     @Published var changesIndex = 0
     @Published var reportDraft = GameReportDraft()

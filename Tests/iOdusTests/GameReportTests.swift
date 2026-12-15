@@ -229,4 +229,43 @@ final class GameReportTests: XCTestCase {
         model.type("🎮")                                    // Two UTF-16 units
         XCTAssertEqual(model.reportDraft.notes.utf16.count, GameReport.maxNotes - 1)
     }
+
+    private func serviceScores(_ game: Game, _ runtimes: String) throws -> CompatibilityScores {
+        try XCTUnwrap(CompatibilityScores.parse(Data("""
+        {"schema":1,"games":{"\(game.id.lowercased())":{"runtimes":{\(runtimes)}}}}
+        """.utf8)))
+    }
+
+    func testASentScoreShowsAtOnceWhenTheServiceHasNone() async {
+        let (model, game) = model()
+        let runtime = model.runtime(for: game).id
+        XCTAssertNil(model.compatibilityScores[game.id][runtime])
+        model.confirm()
+        model.move(.right); model.move(.right)              // 4
+        await model.sendReport(game)
+        XCTAssertEqual(model.compatibilityScores[game.id][runtime], .init(score: 4, count: 1))
+        XCTAssertEqual(model.bestScore(for: game.id)?.score, 4)
+    }
+
+    func testAScoreOfTheServiceWinsAndReplacesTheLocalOne() async throws {
+        let (model, game) = model()
+        let runtime = model.runtime(for: game).id
+        model.showScores(try serviceScores(game, #""\#(runtime)":{"score":2,"count":3}"#))
+        model.confirm()
+        model.move(.right)                                  // 5
+        await model.sendReport(game)
+        XCTAssertEqual(model.compatibilityScores[game.id][runtime]?.score, 2, "The service has a score")
+
+        // A runtime without a score of the service shows the local score.
+        model.reportSettings.setLocalScore(game: game.id, runtime: "other", score: 3)
+        model.showScores(model.serviceScores)
+        XCTAssertEqual(model.compatibilityScores[game.id]["other"]?.score, 3)
+
+        // The service has a score for both now: the local scores can go.
+        let fetched = try serviceScores(game, #""\#(runtime)":{"score":4,"count":4},"other":{"score":1,"count":1}"#)
+        model.reportSettings.removeLocalScores(fetched.covered(model.reportSettings.localScores))
+        XCTAssertEqual(model.reportSettings.localScores, [:])
+        model.showScores(fetched)
+        XCTAssertEqual(model.compatibilityScores[game.id]["other"]?.score, 1)
+    }
 }

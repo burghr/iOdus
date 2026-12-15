@@ -117,6 +117,25 @@ struct GameReportSettings {
         nonmutating set { defaults.set(newValue, forKey: "reportAnyGame") }
     }
 
+    /// The scores that this Mac sent ("game/runtime": score), until the service shows a
+    /// score for that game and runtime. The scores show at once (AppModel.showScores).
+    var localScores: [String: Int] {
+        defaults.dictionary(forKey: "reportScoresLocal") as? [String: Int] ?? [:]
+    }
+
+    func setLocalScore(game: Game.ID, runtime: String, score: Int) {
+        var scores = localScores
+        scores["\(game)/\(runtime)"] = score
+        defaults.set(scores, forKey: "reportScoresLocal")
+    }
+
+    func removeLocalScores(_ keys: [String]) {
+        guard !keys.isEmpty else { return }
+        var scores = localScores
+        for key in keys { scores[key] = nil }
+        defaults.set(scores, forKey: "reportScoresLocal")
+    }
+
     func contains(game: Game.ID, runtime: String, in list: List) -> Bool {
         defaults.stringArray(forKey: list.rawValue)?.contains("\(game)/\(runtime)") ?? false
     }
@@ -242,12 +261,14 @@ extension AppModel {
                 iodusVersion: facts.version, recipeVersion: facts.recipe, macChip: facts.chip, macos: facts.macOS,
                 notes: notes.isEmpty ? nil : notes))
             reportSettings.add(game: game.id, runtime: runtimeID, to: .sent)
+            reportSettings.setLocalScore(game: game.id, runtime: runtimeID, score: score)
+            showScores(serviceScores)
             // The player can be on another page now, or can write a new report.
             if reportDraft.id == draftID {
                 reportDraft = GameReportDraft()
                 if screen == .reportGame(game.id) { stack.removeLast() }
             }
-            showToast("Thank you. Your report for \(game.title) is sent. The scores change within one hour.", seconds: 6)
+            showToast("Thank you. Your report for \(game.title) is sent. Your score shows now. The scores of all players change within one hour.", seconds: 6)
         } catch {
             if reportDraft.id == draftID { reportDraft.sending = false }
             showToast(error.localizedDescription, seconds: 8)

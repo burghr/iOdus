@@ -39,6 +39,29 @@ struct CompatibilityScores: Equatable {
 
     subscript(id: Game.ID) -> [String: Score] { games[id.uppercased()] ?? [:] }
 
+    /// The scores with the reports of this Mac ("game/runtime": score) that the service does
+    /// not show yet. A score from the service always wins.
+    func merging(local: [String: Int]) -> CompatibilityScores {
+        var result = self
+        for (key, score) in local where (1...5).contains(score) {
+            let parts = key.split(separator: "/", maxSplits: 1).map(String.init)
+            guard parts.count == 2 else { continue }
+            let id = parts[0].uppercased()
+            if result.games[id]?[parts[1]] == nil {
+                result.games[id, default: [:]][parts[1]] = Score(score: Double(score), count: 1)
+            }
+        }
+        return result
+    }
+
+    /// The local scores that the service now has a score for: they can go.
+    func covered(_ local: [String: Int]) -> [String] {
+        local.keys.filter { key in
+            let parts = key.split(separator: "/", maxSplits: 1).map(String.init)
+            return parts.count == 2 && games[parts[0].uppercased()]?[parts[1]] != nil
+        }
+    }
+
     /// Nil for a file this app cannot use (bad JSON or a newer schema).
     static func parse(_ data: Data) -> CompatibilityScores? {
         guard let file = try? JSONDecoder().decode(File.self, from: data), file.schema <= schema else { return nil }
@@ -77,15 +100,24 @@ extension AppModel {
     /// they are. URLSession keeps the answer for 30 minutes (Cache-Control of the service).
     func refreshCompatibilityScores() async {
         guard !demo else { return }
-        if compatibilityScores.games.isEmpty, let data = try? Data(contentsOf: CompatibilityScores.cachedURL),
+        if serviceScores.games.isEmpty, let data = try? Data(contentsOf: CompatibilityScores.cachedURL),
            let stored = CompatibilityScores.parse(data) {
-            compatibilityScores = stored
+            showScores(stored)
         }
         guard let (data, response) = try? await URLSession.shared.data(for: CompatibilityScores.request),
               (response as? HTTPURLResponse)?.statusCode == 200, let fetched = CompatibilityScores.parse(data) else { return }
         try? FileManager.default.createDirectory(at: GameRuntime.support, withIntermediateDirectories: true)
         try? data.write(to: CompatibilityScores.cachedURL, options: .atomic)
-        if compatibilityScores != fetched { compatibilityScores = fetched }
+        // The service has the report of this Mac now: its own score is no longer needed.
+        reportSettings.removeLocalScores(fetched.covered(reportSettings.localScores))
+        showScores(fetched)
+    }
+
+    /// The scores of the service, with the scores that this Mac sent and the service does not show yet.
+    func showScores(_ scores: CompatibilityScores) {
+        serviceScores = scores
+        let shown = scores.merging(local: reportSettings.localScores)
+        if compatibilityScores != shown { compatibilityScores = shown }
     }
 
     /// The name of a runtime that is installed or that iOdus offers, else nil.
