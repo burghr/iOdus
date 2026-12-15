@@ -30,15 +30,31 @@ struct DownloadsView: View {
                 Text("There are no downloads. Choose a game and select Install.")
                     .font(.system(size: 22 * s))
                     .foregroundStyle(Theme.textSecondary)
+                Spacer()
             } else {
-                ForEach(Array(model.downloadTasks.enumerated()), id: \.element.id) { i, task in
-                    DownloadRow(task: task, scale: s)
-                        .focusFrame(model.downloadIndex == i, scale: s)
-                        .contentShape(Rectangle())
-                        .onTapGesture { model.tapDownload(i) }
+                // A long queue scrolls; the title stays. The focused row stays in view.
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 18 * s) {
+                            ForEach(Array(model.downloadTasks.enumerated()), id: \.element.id) { i, task in
+                                DownloadRow(task: task, scale: s)
+                                    .focusFrame(model.downloadIndex == i, scale: s)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { model.tapDownload(i) }
+                                    .id(i)
+                            }
+                        }
+                        .padding(.vertical, 14 * s)      // Room for the focus ring
+                        .padding(.horizontal, 14 * s)
+                        .padding(.bottom, 40 * s)
+                    }
+                    .padding(.horizontal, -14 * s)
+                    .onChange(of: model.downloadIndex) { _, i in
+                        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(i, anchor: .center) }
+                    }
+                    .onAppear { proxy.scrollTo(model.downloadIndex, anchor: .center) }
                 }
             }
-            Spacer()
         }
         .foregroundStyle(Theme.textPrimary)
         .frame(maxWidth: 1100 * s, alignment: .leading)
