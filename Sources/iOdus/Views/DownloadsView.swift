@@ -34,7 +34,7 @@ struct DownloadsView: View {
             } else {
                 // A long queue scrolls; the title stays. The focused row stays in view.
                 ScrollViewReader { proxy in
-                    ScrollView(.vertical, showsIndicators: false) {
+                    SnapshotScroll(axis: .vertical) {
                         VStack(alignment: .leading, spacing: 18 * s) {
                             ForEach(Array(model.downloadTasks.enumerated()), id: \.element.id) { i, task in
                                 DownloadRow(task: task, scale: s)
@@ -44,11 +44,12 @@ struct DownloadsView: View {
                                     .id(i)
                             }
                         }
-                        .padding(.vertical, 14 * s)      // Room for the focus ring
-                        .padding(.horizontal, 14 * s)
+                        // Room for the focus frame and its shadow: the focused row grows by 6%.
+                        .padding(.vertical, 14 * s)
+                        .padding(.horizontal, 60 * s)
                         .padding(.bottom, 40 * s)
                     }
-                    .padding(.horizontal, -14 * s)
+                    .padding(.horizontal, -60 * s)
                     .onChange(of: model.downloadIndex) { _, i in
                         withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(i, anchor: .center) }
                     }
