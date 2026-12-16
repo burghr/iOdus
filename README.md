@@ -49,8 +49,8 @@ or a fork of it. The Xbox account work is done by the backend,
   Uninstall deletes the game files after a confirmation; the saves stay.
 - **Play:** iOdus starts games with Wine and D3DMetal. A on a running game stops it
   in the normal way, so that the game saves and its Xbox presence ends.
-- **Game runtimes:** The built-in Game Porting Toolkit 3.0 runtime (Wine 7.7), and
-  a downloadable Wine 11 runtime. You choose a default and a runtime for each game.
+- **Game runtimes:** A Wine 11 runtime for most games, and other runtimes for games
+  that need them. You choose a default and a runtime for each game.
 - **Cloud saves:** A sync status on each game page, an upload when a game quits,
   a choice when the Mac save and the cloud save are different, and save backups.
 - **Achievements:** A popup over the game when you unlock one, an achievement hub,
@@ -58,6 +58,8 @@ or a fork of it. The Xbox account work is done by the backend,
 - **Compatibility:** Each game page shows how well the game runs with each runtime,
   from the reports of the players. You can send a report with one to five stars.
   A report has no account data, and the report page shows all that iOdus sends.
+  The [list of games](https://burghrbytes.com/iodus/games) shows the score, the Mac
+  chip, and the macOS version of each report.
 - **Social:** Friends (online first) and Xbox messages in one Social page.
 - **Store:** "Recently added to PC Game Pass", all PC Game Pass games, "Coming to
   PC Game Pass", "Leaving PC Game Pass soon", "Trending games", and search.
@@ -70,10 +72,10 @@ or a fork of it. The Xbox account work is done by the backend,
 ## Requirements
 
 - A Mac with Apple silicon and **macOS 15** or later.
-- **Rosetta 2.** The game runtime is an Intel program. iOdus installs Rosetta for
+- **Rosetta 2.** The standard runtime is an Intel program. iOdus installs Rosetta for
   you in the first setup.
 - A Microsoft account with Xbox games (owned or Game Pass for PC).
-- Free disk space for the runtime (about 1 GB) and for your games.
+- Free disk space for the runtime (about 2 GB) and for your games.
 
 ## Quick start
 
@@ -81,9 +83,10 @@ or a fork of it. The Xbox account work is done by the backend,
 2. Sign in with your Microsoft account in the sign-in window that iOdus opens.
 3. Do the setup steps that iOdus shows:
    1. Install Rosetta (macOS asks for your administrator password).
-   2. Accept Apple's license for D3DMetal, and let iOdus download the
-      Game Porting Toolkit runtime. If you already have Game Porting Toolkit 3.0-3
-      in `/Applications`, iOdus can copy it.
+   2. Choose the runtimes. CrossOver 26.3 Wine is already checked, and it is the
+      best start for most games. Accept Apple's license for D3DMetal, and press
+      **Install**.
+   3. Install Microsoft's Visual C++ runtime. Some games do not start without it.
 4. Choose a game, and press **Install**. iOdus shows the size and the free space first.
 5. When the download is complete, press **Play**.
 
@@ -159,22 +162,26 @@ iOdus (SwiftUI)
 
 ## Game runtimes
 
-A runtime is a Wine build with D3DMetal. Each runtime has its own Wine prefix,
-because two Wine versions must not share one.
+A runtime is a Wine build with the parts that translate DirectX to Metal. Each
+runtime has its own Wine prefix, because two Wine versions must not share one.
 
-| Runtime | Wine | Where it comes from |
-|---|---|---|
-| Game Porting Toolkit 3.0 (default) | 7.7 | The Gcenx build of Apple's toolkit, downloaded in the setup |
-| CrossOver 26.3 Wine | 11.0 | Built by `scripts/build-wine-runtime.sh` from the CrossOver 26.3 source; Settings > Game runtimes offers the download |
-| CrossOver 26.3 Wine + D3DMetal 4 (beta) | 11.0 | The same Wine, with D3DMetal 4 from Game Porting Toolkit 4; macOS 27 or later; Settings > Game runtimes offers the download |
+| Runtime | Wine | macOS | Use |
+|---|---|---|---|
+| CrossOver 26.3 Wine (recommended) | 11.0 | 15 or later | Most games. D3DMetal 3. Built by `scripts/build-wine-runtime.sh` from the CrossOver 26.3 source |
+| CrossOver 26.3 Wine + D3DMetal 4 (beta) | 11.0 | 26 or later | Newer DirectX 12 games. The same Wine, with D3DMetal 4 from Game Porting Toolkit 4 |
+| Highball arm64 engine (beta) | 11.18 | 27 or later | A native Apple silicon Wine. FEX runs the x86 code of the game, without Rosetta |
+| iOdus patched (alpha) | 11.18 | 27 or later | The Highball engine with more fixes, for example for Football Manager 27 |
+| Game Porting Toolkit 3.0 | 7.7 | 15 or later | The older runtime, for a game that does not work on Wine 11. The Gcenx build of Apple's toolkit |
 
-- **Settings > Game runtime:** A sets the default runtime. X prepares the prefix
+The setup and Settings > Runtimes offer the runtimes that your macOS can run.
+
+- **Settings > Runtimes > Game runtime:** A sets the default runtime. X prepares the prefix
   of a runtime again. A runtime that is not installed shows **Download**.
 - **Game page > Runtime:** sets the runtime of one game. iOdus does not allow the
   change while a save of the game is not uploaded, or while it has a save conflict.
 - **D3DMetal** is Apple's binary, and the runtime package does not contain it.
-  iOdus copies D3DMetal 3 from the Game Porting Toolkit that you installed. The
-  beta runtime downloads D3DMetal 4 as a separate package (see below).
+  iOdus downloads D3DMetal 3 or D3DMetal 4 as a separate package from an iOdus
+  release (see below).
 - **Visual C++ runtime:** Settings > Microsoft Visual C++ runtime installs
   Microsoft's runtime into all runtime prefixes. A new prefix gets it at its setup.
 - **Compatibility parts for Wine 7.7** (in `scripts/runtime-compat/`):
@@ -187,8 +194,9 @@ because two Wine versions must not share one.
 ### D3DMetal 4 and Forza Horizon 6
 
 Forza Horizon 6 needs DirectX 12 enhanced barriers, which only D3DMetal 4 has.
-D3DMetal 4 is part of Apple's Game Porting Toolkit 4 beta and runs only on
-macOS 27.
+D3DMetal 4 is part of Apple's Game Porting Toolkit 4 beta. iOdus offers it on
+macOS 26 or later. Its Metal 4 backend needs macOS 27, and games use the Metal 3
+backend unless you choose Metal 4 in the game settings.
 
 - **Install:** Settings > Runtimes > Game runtime > "CrossOver 26.3 Wine +
   D3DMetal 4 (beta)". iOdus downloads the Wine package and the D3DMetal package
@@ -346,21 +354,20 @@ server or injected answers.
 
 ## Known limits
 
-- **Forza Horizon 6** does not start. On Wine 7.7, its code protection does not
-  decrypt its code. On Wine 11, it gets further and then stops in D3DMetal with
-  "Video Card Crash (FHG11)". CrossOver 26 users report the same. Use **Stream**.
+- **Forza Horizon 6** starts only on the D3DMetal 4 runtime. On macOS 15, use
+  **Stream**.
 - **Encrypted DLLs:** Games that keep DLLs (not only the executable) encrypted
   need file maps that GPTK Wine 7.7 does not read. See
   [`docs/encrypted-dlls-plan.md`](docs/encrypted-dlls-plan.md).
 - **Event-based achievements and statistics** stay local; the upload format is
   not public.
 - **Groups:** Group conversations show in the inbox, but you cannot reply yet.
-- **Runtime download:** The Wine 11 runtime (`crossover-26.3-3.tar.xz`) is a
-  file of the release v0.1.0, with its source files. You can also build it
+- **Runtime download:** The Wine 11 runtime (`crossover-26.3-<number>.tar.xz`) is a
+  file of an iOdus release, with its source files. You can also build it
   with `scripts/build-wine-runtime.sh`. The runtime files still contain debug
   data with the build paths.
-- **Updates:** The update check ignores pre-releases, so it does not show
-  v0.1.0 or later pre-releases.
+- **Updates:** The update check ignores pre-releases. To get them too, turn on
+  Settings > Updates > Install pre-releases.
 - **Signing:** Release builds are signed with a Developer ID and notarized.
   `scripts/signing.sh` chooses the identity. `xodus-cli` has one entitlement
   (`Resources/xodus-cli.entitlements`): Wine needs `DYLD_FALLBACK_LIBRARY_PATH`,
@@ -379,10 +386,10 @@ server or injected answers.
   requires that they can get the source of that backend.
 - **Game Porting Toolkit and D3DMetal:** Apple's software, under Apple's license.
   iOdus downloads the [Gcenx build](https://github.com/Gcenx/game-porting-toolkit)
-  after you accept the license. The app does not contain D3DMetal. For the
-  D3DMetal 4 beta runtime, an iOdus release has Apple's D3DMetal 4 files,
-  unchanged, free of charge and for non-commercial use only, under Apple's
-  license (sections 2A(iii) and 2C), with Apple's license file. They are not
+  if you choose that runtime and accept the license. The app does not contain
+  D3DMetal. For the CrossOver runtimes, iOdus releases have Apple's D3DMetal 3
+  and D3DMetal 4 files, unchanged, free of charge and for non-commercial use only,
+  under Apple's license (sections 2A(iii) and 2C), with Apple's license file. They are not
   under the iOdus license.
 - **Wine 11 runtime:** Wine and the CodeWeavers changes (LGPL 2.1 or later),
   GnuTLS (LGPL 2.1 or later), Nettle and GMP (LGPL 3 or GPL 2), FreeType
