@@ -4,6 +4,24 @@ import XCTest
 final class ProgressRecordTests: XCTestCase {
     private func line(_ json: String) -> String { "NEXUS_PROGRESS " + json }
 
+    func testTheNumbersChangeEveryTwoSecondsWithTheAverageSpeed() {
+        var meter = DownloadMeter()
+        let start = Date(timeIntervalSince1970: 1_000)
+        func update(_ completed: Int64, after seconds: Double, downloading: Bool = true) -> [Int64]? {
+            meter.update(completed: completed, downloading: downloading, now: start + seconds).map { [$0.completed, $0.rate] }
+        }
+        XCTAssertEqual(update(5_000, after: 0), [5_000, 0], "Saved bytes are not speed")
+        XCTAssertNil(update(5_900, after: 0.5))
+        XCTAssertNil(update(5_900, after: 1.75))
+        XCTAssertEqual(update(6_000, after: 2), [6_000, 500])
+        XCTAssertNil(update(6_100, after: 3.5))
+        XCTAssertEqual(update(6_400, after: 4), [6_400, 200])
+        XCTAssertEqual(update(6_300, after: 6), [6_300, 0], "A repeated part is not a negative speed")
+        XCTAssertEqual(update(6_500, after: 6.5, downloading: false), [6_500, 0], "A pause shows at once")
+        XCTAssertEqual(update(6_500, after: 90), [6_500, 0], "The pause is not part of the average")
+        XCTAssertEqual(update(6_700, after: 92), [6_700, 100])
+    }
+
     func testAResumedDownloadKeepsItsProgressWhileTheBackendPrepares() throws {
         func record(_ phase: String, completed: Int, total: String) throws -> ProgressRecord {
             try XCTUnwrap(ProgressRecord.parse(ProgressRecord.prefix + """

@@ -46,6 +46,29 @@ struct InstalledGame: Codable, Equatable {
     var packageVersion: String? = nil
 }
 
+/// Makes the numbers of a download calm: they change every 2 seconds, and the speed is
+/// the average of those seconds. The backend reports the speed of only 0.2 seconds.
+struct DownloadMeter {
+    static let interval: TimeInterval = 2
+    private var start: (time: Date, completed: Int64)?
+
+    /// The new numbers to show, or nil to keep the numbers on the screen.
+    mutating func update(completed: Int64, downloading: Bool, now: Date = Date()) -> (completed: Int64, rate: Int64)? {
+        guard downloading else {
+            start = nil
+            return (completed, 0)
+        }
+        guard let start else {
+            self.start = (now, completed)
+            return (completed, 0)
+        }
+        let elapsed = now.timeIntervalSince(start.time)
+        guard elapsed >= Self.interval else { return nil }
+        self.start = (now, completed)
+        return (completed, Int64(Double(max(0, completed - start.completed)) / elapsed))
+    }
+}
+
 /// The progress of a move to another drive.
 struct GameMove: Equatable {
     let productId: String
@@ -69,11 +92,15 @@ final class DownloadManager {
 
     var cli: XodusCLI?
     var market = "US"
-    let parallel = 4
+    /// Files at the same time. The backend limits the connections of all files together.
+    let parallel = 8
 
     private var process: StreamingProcess?
     private var runningID: String?
     private var lastSequence: Int64 = -1
+    private var meter = DownloadMeter()
+    /// The last value from the backend. The screen can be up to 2 seconds behind it.
+    private var latestCompleted: Int64?
     private var terminalPhase: String?
     private var stopping = Set<String>()
 
@@ -399,6 +426,8 @@ final class DownloadManager {
                     "--progress-json", "--control-stdin"]
         let process = StreamingProcess(url: cli.url, arguments: args)
         lastSequence = -1
+        meter = DownloadMeter()
+        latestCompleted = nil
         terminalPhase = nil
         tasks[index].status = .running
         tasks[index].phase = "Starting…"
@@ -441,9 +470,14 @@ final class DownloadManager {
         lastSequence = record.sequence
         if record.phase == "complete" || record.phase == "failed" { terminalPhase = record.phase }
         var task = tasks[index]
-        task.completed = Self.completed(after: record, known: task.completed)
+        let completed = Self.completed(after: record, known: task.completed)
+        latestCompleted = completed
+        if let shown = meter.update(completed: completed,
+                                    downloading: record.phase == "downloading" && !record.paused) {
+            task.completed = shown.completed
+            task.rate = shown.rate
+        }
         task.total = record.totalBytes ?? task.total
-        task.rate = record.paused ? 0 : record.bytesPerSecond
         task.canPause = record.canPause && record.phase == "downloading"
         if !stopping.contains(id) {
             task.status = record.paused ? .paused : .running
@@ -459,6 +493,7 @@ final class DownloadManager {
         let stopped = stopping.remove(id) != nil
         if let index = tasks.firstIndex(where: { $0.id == id }) {
             var task = tasks[index]
+            task.completed = latestCompleted ?? task.completed
             task.rate = 0
             task.canPause = false
             if stopped || code == 130 {
