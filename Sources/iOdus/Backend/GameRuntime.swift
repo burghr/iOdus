@@ -424,13 +424,16 @@ struct GameRuntime: Sendable, Equatable {
         }
     }
 
-    /// Stops all Wine processes of the prefix.
     /// Closes a game the Windows way: taskkill without /f sends WM_CLOSE to the
     /// windows of the process. The game then shuts down, and the runtime
     /// removes the Xbox title presence. A kill from outside cannot do that.
     func closeGame(image: String) async {
-        _ = try? await XodusCLI.runProcess(wine64, ["taskkill", "/im", image], environment: environment(), timeout: 30)
+        _ = try? await XodusCLI.runProcess(wine64, Self.closeArguments(image: image), environment: environment(), timeout: 30)
     }
+
+    /// /t also closes the child processes: the executable of an Unreal Engine game can be a
+    /// starter without a window (Minecraft Dungeons II: Dungeons.exe starts Dungeons-WinGDK-Shipping.exe).
+    static func closeArguments(image: String) -> [String] { ["taskkill", "/t", "/im", image] }
 
     /// The Wine path of a Mac file: "/Users/a/b" -> "Z:\\Users\\a\\b".
     static func windowsPath(_ url: URL) -> String {
@@ -450,8 +453,18 @@ struct GameRuntime: Sendable, Equatable {
             .first { $0.contains("iodus-savesync:") }.map(String.init)
     }
 
+    /// Stops all Wine processes of the prefix.
     func killWineserver() async {
         _ = try? await XodusCLI.runProcess(wineserver, ["-k"], environment: environment(), timeout: 30)
+    }
+
+    /// The same at app quit, where nothing can wait for the result.
+    func killWineserverAtQuit() {
+        let process = Process()
+        process.executableURL = wineserver
+        process.arguments = ["-k"]
+        process.environment = environment()
+        try? process.run()
     }
 
     // MARK: Retina mode

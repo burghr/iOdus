@@ -3,6 +3,11 @@ import XCTest
 @testable import iOdus
 
 final class GameConfigTests: XCTestCase {
+    /// Without /t, the real game of a starter (Minecraft Dungeons II) stays open.
+    func testClosingAGameAlsoClosesTheProcessesOfItsStarter() {
+        XCTAssertEqual(GameRuntime.closeArguments(image: "Dungeons.exe"), ["taskkill", "/t", "/im", "Dungeons.exe"])
+    }
+
     func testPrefersTheGameExecutable() {
         let xml = """
         <?xml version="1.0" encoding="utf-8"?>

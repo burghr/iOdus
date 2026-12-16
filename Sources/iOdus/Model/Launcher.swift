@@ -178,7 +178,7 @@ final class GameLauncher {
         }
     }
 
-    /// A on a running game: stop it. The backend forwards SIGINT to Wine.
+    /// A on a running game: stop it.
     func stop() {
         stopRequested = true
         guard let game, game.isRunning else { return }
@@ -193,11 +193,16 @@ final class GameLauncher {
                     try? await Task.sleep(for: .milliseconds(500))
                 }
             }
-            // 2. The game did not close (for example, it asks "Quit?"): interrupt it.
+            // 2. The game did not close (for example, it asks "Quit?"): stop all its Wine
+            //    processes. An interrupt reaches only the first process. When that is a
+            //    starter, the backend ends and the real game stays open.
             guard game.isRunning else { return }
-            game.interrupt()
-            try? await Task.sleep(for: .seconds(8))
-            if game.isRunning { await runtime.killWineserver() }
+            await runtime.killWineserver()
+            for _ in 0..<Self.killWaitSteps where game.isRunning {
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+            // 3. The backend has not started Wine yet, or it hangs.
+            if game.isRunning { game.interrupt() }
         }
     }
 
@@ -210,6 +215,8 @@ final class GameLauncher {
 
     /// Half seconds to wait for a game to close after WM_CLOSE.
     static let closeWaitSteps = 20
+    /// Half seconds to wait for the backend to end after its Wine processes.
+    static let killWaitSteps = 16
 
     /// "bin\\Game.exe" or "bin/Game.exe" -> "Game.exe" (taskkill /im takes the file name).
     static func imageName(_ exe: String) -> String? {
@@ -220,7 +227,11 @@ final class GameLauncher {
     /// At app quit: stop the game, the service, and the bridge.
     func shutdown() {
         stopRequested = true
-        if let game, game.isRunning { game.interrupt() }
+        if let game, game.isRunning {
+            game.interrupt()
+            // The interrupt does not reach a game that a starter opened.
+            runtime.killWineserverAtQuit()
+        }
         service?.interrupt()
         bridge?.stop()
         service = nil
