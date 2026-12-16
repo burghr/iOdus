@@ -429,13 +429,19 @@ final class DownloadManager {
         "failed": "The installation failed",
     ]
 
+    /// Until the backend knows the size, it reports 0 bytes, also for a download that
+    /// resumes. The last known value then stays, so that the bar does not go back to 0.
+    nonisolated static func completed(after record: ProgressRecord, known: Int64) -> Int64 {
+        record.totalBytes == nil ? known : record.completedBytes
+    }
+
     private func handle(line: String, id: String) {
         guard let record = ProgressRecord.parse(line), record.sequence > lastSequence, terminalPhase == nil,
               let index = tasks.firstIndex(where: { $0.id == id }) else { return }
         lastSequence = record.sequence
         if record.phase == "complete" || record.phase == "failed" { terminalPhase = record.phase }
         var task = tasks[index]
-        task.completed = record.completedBytes
+        task.completed = Self.completed(after: record, known: task.completed)
         task.total = record.totalBytes ?? task.total
         task.rate = record.paused ? 0 : record.bytesPerSecond
         task.canPause = record.canPause && record.phase == "downloading"

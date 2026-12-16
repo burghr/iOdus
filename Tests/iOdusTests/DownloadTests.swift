@@ -4,6 +4,21 @@ import XCTest
 final class ProgressRecordTests: XCTestCase {
     private func line(_ json: String) -> String { "NEXUS_PROGRESS " + json }
 
+    func testAResumedDownloadKeepsItsProgressWhileTheBackendPrepares() throws {
+        func record(_ phase: String, completed: Int, total: String) throws -> ProgressRecord {
+            try XCTUnwrap(ProgressRecord.parse(ProgressRecord.prefix + """
+                {"schema":1,"event":"progress","sequence":1,"phase":"\(phase)","paused":false,"canPause":false,\
+                "completedBytes":\(completed),"totalBytes":\(total),"bytesPerSecond":0}
+                """))
+        }
+        for phase in ["initializing", "metadata"] {
+            XCTAssertEqual(DownloadManager.completed(after: try record(phase, completed: 0, total: "null"), known: 60), 60)
+        }
+        XCTAssertEqual(DownloadManager.completed(after: try record("downloading", completed: 0, total: "100"), known: 60), 0,
+                       "The backend knows the real value now")
+        XCTAssertEqual(DownloadManager.completed(after: try record("downloading", completed: 62, total: "100"), known: 60), 62)
+    }
+
     func testValidRecord() throws {
         let record = try XCTUnwrap(ProgressRecord.parse(line(
             #"{"schema":1,"event":"progress","sequence":3,"phase":"downloading","paused":false,"canPause":true,"completedBytes":50,"totalBytes":200,"bytesPerSecond":10}"#)))
