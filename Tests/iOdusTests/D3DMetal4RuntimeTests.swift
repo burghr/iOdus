@@ -38,6 +38,19 @@ final class D3DMetal4RuntimeTests: XCTestCase {
         XCTAssertNil(GameCompat.requiredRuntime(for: "9PJGM0T0827V"), "DIRT 5 has no required runtime")
     }
 
+    func testTheRuntimeNoteNamesTheRuntimeOfTheRecipe() {
+        func note(_ id: String, installed: Bool = false, macOS: Int = 27) -> String {
+            AppModel.runtimeNote(title: "Game", required: id, installed: installed, macOS: macOS)
+        }
+        let alpha = RuntimeDownload.highballArm64Alpha
+        XCTAssertEqual(note(alpha.id, macOS: 26),
+                       "Game needs the \(alpha.name) runtime, which needs macOS 27 or later. This Mac has macOS 26.")
+        XCTAssertEqual(note(alpha.id), "Game needs the \(alpha.name) runtime. Download it in Settings > Runtimes > Game runtime.")
+        XCTAssertEqual(note(alpha.id, installed: true), "Game needs the \(alpha.name) runtime. Choose it in Game settings > Runtime.")
+        XCTAssertTrue(note(RuntimeDownload.crossoverD3DMetal4.id).contains("D3DMetal 4"))
+        XCTAssertFalse(note(RuntimeDownload.crossover.id, macOS: 15).contains("D3DMetal 4"), "Fallout 76")
+    }
+
     func testInstallMakesTheD3DMetal4Runtime() throws {
         // Apple's signed redist folder from Game Porting Toolkit 4, if this Mac has a copy.
         let source = FileManager.default.homeDirectoryForCurrentUser

@@ -79,7 +79,7 @@ extension AppModel {
         if let recipe {
             if let id = recipe.runtime {
                 let name = runtimes.first { $0.id == id }?.displayName
-                    ?? RuntimeDownload.catalog.first { $0.id == id }?.name ?? id
+                    ?? RuntimeDownload.published.first { $0.id == id }?.name ?? id
                 let chosen = runtimeChoice.gameID(game.id)
                 let installed = runtimes.contains { $0.id == id }
                 let (detail, value): (String, String) =

@@ -137,19 +137,22 @@ extension AppModel {
         return defaultRuntime
     }
 
-    /// The note on the game page for a game that runs only with one runtime, or nil.
+    /// The note on the game page for a game that needs another runtime than it uses now, or nil.
     func runtimeNote(for game: Game) -> String? {
-        guard let required = GameCompat.requiredRuntime(for: game.id) else { return nil }
-        let name = "the D3DMetal 4 beta runtime"
-        if runtime(for: game).id == required { return nil }
-        if runtimes.contains(where: { $0.id == required }) {
-            return "\(game.title) runs only with \(name). Choose it in Game settings > Runtime."
+        guard let required = GameCompat.requiredRuntime(for: game.id), runtime(for: game).id != required else { return nil }
+        return Self.runtimeNote(title: game.title, required: required,
+                                installed: runtimes.contains { $0.id == required },
+                                macOS: ProcessInfo.processInfo.operatingSystemVersion.majorVersion)
+    }
+
+    nonisolated static func runtimeNote(title: String, required: String, installed: Bool, macOS: Int) -> String {
+        let download = RuntimeDownload.published.first { $0.id == required }
+        let needs = "\(title) needs the \(download?.name ?? required) runtime"
+        if let minimum = download?.minimumMacOS, macOS < minimum {
+            return "\(needs), which needs macOS \(minimum) or later. This Mac has macOS \(macOS)."
         }
-        if let minimum = RuntimeDownload.crossoverD3DMetal4.minimumMacOS,
-           ProcessInfo.processInfo.operatingSystemVersion.majorVersion < minimum {
-            return "\(game.title) runs only with \(name), which needs macOS \(minimum) or later."
-        }
-        return "\(game.title) runs only with \(name). Download it in Settings > Runtimes > Game runtime."
+        if installed { return "\(needs). Choose it in Game settings > Runtime." }
+        return "\(needs). Download it in Settings > Runtimes > Game runtime."
     }
 
     /// The prefix with the saves of a game (tests can override all prefixes).

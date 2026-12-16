@@ -140,6 +140,9 @@ struct RuntimeDownload: Sendable, Equatable, Identifiable {
         return download
     }
 
+    /// Every published runtime, also one that this macOS cannot run.
+    static let published = [crossover, crossoverD3DMetal4, highballArm64, highballArm64Alpha]
+
     /// The runtimes that the Runtimes page and the setup offer. A runtime that
     /// needs a newer macOS is not offered, and the native arm64 runtimes only in
     /// an app with the signed Wine loader.
