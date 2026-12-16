@@ -115,3 +115,72 @@ test("the summary has, for each runtime, the median, the count and the newest ve
   });
   assert.doesNotMatch(JSON.stringify(result), /1111-4111/);
 });
+
+test("the summary separates the developer's Macs from the players", async () => {
+  await send({ ...report, installId: install(1), score: 5, iodusVersion: "0.1.23" });
+  await send({ ...report, installId: install(2), score: 2 });
+  await send({ ...report, installId: install(3), score: 1 });
+  await send({ ...report, installId: install(1), score: 4, runtime: "fex" });
+  await send({ ...report, installId: install(2), score: 3, runtime: "gptk" });
+  const before = env;
+  env = { ...env, OWN_INSTALLS: ` ${install(1).toUpperCase()}, ` };
+  const result = await summary();
+  env = before;
+  assert.deepEqual(result.games[report.productId].runtimes, {
+    // The total stays, because the app reads it.
+    "crossover-26.3-d3dm4": {
+      score: 2, count: 3, newestVersion: "0.1.23",
+      own: { score: 5, count: 1, newestVersion: "0.1.23" },
+      players: {
+        score: 1.5, count: 2, newestVersion: "0.1.9",
+        scores: [2, 1].map((score) => ({ score, runtime: "crossover-26.3-d3dm4", version: "0.1.9" })),
+      },
+    },
+    fex: { score: 4, count: 1, newestVersion: "0.1.9", own: { score: 4, count: 1, newestVersion: "0.1.9" } },
+    gptk: { score: 3, count: 1, newestVersion: "0.1.9", players: {
+      score: 3, count: 1, newestVersion: "0.1.9", scores: [{ score: 3, runtime: "gptk", version: "0.1.9" }],
+    } },
+  });
+  assert.doesNotMatch(JSON.stringify(result), /1111-4111/);
+});
+
+test("for the game, each Mac counts one time with its best score", async () => {
+  // One player tries three runtimes, another player tries one.
+  await send({ ...report, installId: install(2), score: 1, runtime: "gptk", iodusVersion: "0.1.23" });
+  await send({ ...report, installId: install(2), score: 4, runtime: "fex", iodusVersion: "0.1.9" });
+  await send({ ...report, installId: install(2), score: 4, iodusVersion: "0.1.10" });
+  await send({ ...report, installId: install(3), score: 1, iodusVersion: "0.1.9" });
+  await send({ ...report, installId: install(1), score: 2, runtime: "gptk" });
+  await send({ ...report, installId: install(1), score: 5, runtime: "fex" });
+  const before = env;
+  env = { ...env, OWN_INSTALLS: install(1) };
+  const game = (await summary()).games[report.productId];
+  env = before;
+  assert.deepEqual(game.own, { score: 5, count: 1, newestVersion: "0.1.9" });
+  assert.deepEqual(game.players, {
+    score: 2.5, count: 2, newestVersion: "0.1.10",
+    scores: [
+      { score: 4, runtime: "crossover-26.3-d3dm4", version: "0.1.10" },
+      { score: 1, runtime: "crossover-26.3-d3dm4", version: "0.1.9" },
+    ],
+  });
+  assert.equal(game.runtimes.gptk.players.score, 1);
+});
+
+test("the summary shows the Mac of each report, without an ID or the notes", async () => {
+  await send({ ...report, installId: install(1), score: 5, macChip: "Apple M5 Pro", macos: "27.2.0" });
+  await send({ ...report, installId: install(2), score: 3, macChip: "Apple M4", macos: "26.6.2", notes: "private words" });
+  await send({ ...report, installId: install(3), score: 1 });
+  const before = env;
+  assert.equal((await summary()).games[report.productId].reports, undefined);
+  env = { ...env, OWN_INSTALLS: install(1) };
+  const result = await summary();
+  env = before;
+  const same = { runtime: "crossover-26.3-d3dm4", version: "0.1.9" };
+  assert.deepEqual(result.games[report.productId].reports, [
+    { own: true, score: 5, ...same, chip: "Apple M5 Pro", macos: "27.2.0" },
+    { own: false, score: 3, ...same, chip: "Apple M4", macos: "26.6.2" },
+    { own: false, score: 1, ...same, chip: null, macos: null },
+  ]);
+  assert.doesNotMatch(JSON.stringify(result), /1111-4111|private words/);
+});

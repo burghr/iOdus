@@ -23,5 +23,7 @@ namespace_id = "1001"
 simple = { limit = 10, period = 60 }
 
 # REPORT_KEY is a secret: `wrangler secret put REPORT_KEY`. For local work, put it in .dev.vars.
+# OWN_INSTALLS is an optional secret: the report IDs of the developer's Macs, with commas. The
+# summary then also has their scores and the scores of the other players separately.
 [secrets]
 required = ["REPORT_KEY"]

@@ -63,11 +63,14 @@ async function readBody(request: Request): Promise<string | null> {
   return new Blob(chunks).text();
 }
 
+/** The parts of a secret that is a list with commas. */
+const list = (text: string | undefined) => (text ?? "").split(",").map((part) => part.trim()).filter(Boolean);
+
 const fail = (status: number, error: string) => Response.json({ error }, { status });
 
 async function postReport(request: Request, env: Env): Promise<Response> {
   // A list with commas, so that a release with a new key does not block older versions.
-  const keys = (env.REPORT_KEY ?? "").split(",").map((key) => key.trim()).filter(Boolean);
+  const keys = list(env.REPORT_KEY);
   if (!keys.includes(request.headers.get("X-Report-Key") ?? "")) return fail(403, "key");
 
   const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
@@ -107,11 +110,40 @@ interface Score {
   newestVersion: string;
 }
 
+/** The reports in two groups. Only when OWN_INSTALLS is set. */
+interface Split {
+  own?: Score; // From the Macs of the iOdus developer
+  players?: Score & { scores: PlayerScore[] }; // From all other Macs
+}
+
+/** One score of one player, without an ID. It shows if a score is older than a fix. */
+interface PlayerScore {
+  score: number;
+  runtime: string;
+  version: string;
+}
+
+/** One report with the specifications of the Mac. No ID, no time and no notes of the player. */
+interface PublicReport extends PlayerScore {
+  own: boolean;
+  chip: string | null;
+  macos: string | null;
+}
+
+/** For the game, each Mac counts one time, with its best score on any runtime. */
+interface GameScore extends Split {
+  reports?: PublicReport[]; // Only when OWN_INSTALLS is set
+  runtimes: Record<string, Score & Split>;
+}
+
 interface Row {
   product_id: string;
+  install_id: string;
   runtime: string;
   score: number;
   iodus_version: string;
+  mac_chip: string | null;
+  macos: string | null;
 }
 
 function compareVersions(a: string, b: string): number {
@@ -133,20 +165,45 @@ function aggregate(rows: Row[]): Score {
   };
 }
 
-export function summarize(rows: Row[]) {
-  const games: Record<string, { runtimes: Record<string, Score> }> = {};
+/** One row for each Mac: its best score, and for the same score the newest version. */
+function bestOfEach(rows: Row[]): Row[] {
+  return [...Map.groupBy(rows, (row) => row.install_id).values()].map((group) =>
+    group.reduce((best, row) =>
+      (row.score - best.score || compareVersions(row.iodus_version, best.iodus_version)) > 0 ? row : best));
+}
+
+export function summarize(rows: Row[], ownInstalls: string[] = []) {
+  const split = (group: Row[]): Split => {
+    if (ownInstalls.length === 0) return {};
+    const own = group.filter((row) => ownInstalls.includes(row.install_id));
+    const players = group.filter((row) => !ownInstalls.includes(row.install_id));
+    const scores = players.map((row) => ({ score: row.score, runtime: row.runtime, version: row.iodus_version }));
+    return {
+      ...(own.length && { own: aggregate(own) }),
+      ...(players.length && { players: { ...aggregate(players), scores } }),
+    };
+  };
+  const games: Record<string, GameScore> = {};
   for (const [id, reports] of Map.groupBy(rows, (row) => row.product_id)) {
-    const runtimes = [...Map.groupBy(reports, (row) => row.runtime)].map(([name, group]) => [name, aggregate(group)]);
-    games[id] = { runtimes: Object.fromEntries(runtimes) };
+    const runtimes = [...Map.groupBy(reports, (row) => row.runtime)]
+      .map(([name, group]) => [name, { ...aggregate(group), ...split(group) }]);
+    games[id] = { ...split(bestOfEach(reports)), runtimes: Object.fromEntries(runtimes) };
+    if (ownInstalls.length) {
+      games[id].reports = reports.map((row) => ({
+        own: ownInstalls.includes(row.install_id), score: row.score, runtime: row.runtime,
+        version: row.iodus_version, chip: row.mac_chip, macos: row.macos,
+      }));
+    }
   }
   return games;
 }
 
 async function updateSummary(env: Env): Promise<void> {
   const { results } = await env.DB.prepare(
-    "SELECT product_id, runtime, score, iodus_version FROM reports WHERE status = 'approved' ORDER BY product_id, runtime",
+    "SELECT product_id, install_id, runtime, score, iodus_version, mac_chip, macos FROM reports WHERE status = 'approved' ORDER BY product_id, runtime",
   ).all<Row>();
-  const json = JSON.stringify({ schema: 1, generatedAt: new Date().toISOString(), games: summarize(results) });
+  const games = summarize(results, list((env as { OWN_INSTALLS?: string }).OWN_INSTALLS).map((id) => id.toLowerCase()));
+  const json = JSON.stringify({ schema: 1, generatedAt: new Date().toISOString(), games });
   await env.DB.prepare("INSERT INTO summary (id, json) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET json = excluded.json")
     .bind(json).run();
 }
