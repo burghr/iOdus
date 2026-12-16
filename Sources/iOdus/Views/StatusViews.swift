@@ -45,7 +45,7 @@ struct StatusPanelView: View {
         ZStack(alignment: .topTrailing) {
             Color.black.opacity(0.35)
                 .contentShape(Rectangle())
-                .onTapGesture { model.statusPanel = nil }
+                .onBackdropClick { model.statusPanel = nil }
             VStack(alignment: .leading, spacing: 16 * s) {
                 content(s)
             }
@@ -115,7 +115,7 @@ struct StatusPanelView: View {
                 ForEach(shown, id: \.element.id) { i, item in
                     NotificationRow(item: item, focused: model.notificationIndex == i, scale: s)
                         .contentShape(Rectangle())
-                        .onTapGesture { model.openNotification(i) }
+                        .onClick { model.openNotification(i) }
                 }
                 if model.notifications.count > 6 {
                     Text("\(model.notifications.count - 6) older notifications are not shown.")

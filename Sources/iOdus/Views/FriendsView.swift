@@ -48,7 +48,7 @@ struct FriendsView: View {
                             .frame(height: rowHeight)
                             .focusFrame(model.friendIndex == i && model.friendCard == nil, scale: s)
                             .contentShape(Rectangle())
-                            .onTapGesture { model.tapFriend(i) }
+                            .onClick { model.tapFriend(i) }
                             .scrollAnchor(i)
                     }
                 }
@@ -129,7 +129,7 @@ struct FriendCardView: View {
         let friend = card.friend
         ZStack {
             Color.black.opacity(0.65)
-                .onTapGesture { model.back() }
+                .onBackdropClick { model.back() }
             VStack(alignment: .leading, spacing: 18 * s) {
                 HStack(spacing: 22 * s) {
                     FriendAvatar(url: friend.avatar, online: friend.online, size: 110 * s)

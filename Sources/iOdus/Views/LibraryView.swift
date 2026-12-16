@@ -47,7 +47,7 @@ struct LibraryView: View {
                             in: RoundedRectangle(cornerRadius: Theme.cornerRadius * s))
                 .focusFrame(selected && model.libraryFocus == .filters, scale: s, radius: Theme.cornerRadius)
                 .contentShape(Rectangle())
-                .onTapGesture { model.tapFilter(filter) }
+                .onClick { model.tapFilter(filter) }
             }
             Rectangle()
                 .fill(.white.opacity(0.12))
@@ -66,7 +66,7 @@ struct LibraryView: View {
             .padding(.horizontal, 14 * s)
             .focusFrame(model.libraryFocus == .hideScoreOne, scale: s, radius: Theme.cornerRadius)
             .contentShape(Rectangle())
-            .onTapGesture { model.tapHideScoreOne() }
+            .onClick { model.tapHideScoreOne() }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Hide games with a compatibility score of 1")
             .accessibilityValue(model.hideScoreOne ? "On" : "Off")
@@ -122,7 +122,7 @@ struct LibraryView: View {
                                  hasUpdate: model.availableUpdate(for: game) != nil)
                             .frame(width: tile, height: tile)
                             .focusFrame(model.libraryIndex == i && model.libraryFocus == .grid, scale: s)
-                            .onTapGesture { model.tapLibrary(i) }
+                            .onClick { model.tapLibrary(i) }
                     }
                 }
             }

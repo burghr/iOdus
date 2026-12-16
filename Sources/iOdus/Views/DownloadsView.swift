@@ -23,7 +23,7 @@ struct DownloadsView: View {
                 .font(.system(size: 18 * s))
                 .foregroundStyle(Theme.textSecondary)
                 .contentShape(Rectangle())
-                .onTapGesture { model.cycleDownloadLimit() }
+                .onClick { model.cycleDownloadLimit() }
             }
             .padding(.bottom, 10 * s)
             if model.downloadTasks.isEmpty {
@@ -40,7 +40,7 @@ struct DownloadsView: View {
                                 DownloadRow(task: task, scale: s)
                                     .focusFrame(model.downloadIndex == i, scale: s)
                                     .contentShape(Rectangle())
-                                    .onTapGesture { model.tapDownload(i) }
+                                    .onClick { model.tapDownload(i) }
                                     .id(i)
                             }
                         }
@@ -144,7 +144,7 @@ struct InstallPromptView: View {
         let s = scale
         ZStack {
             Color.black.opacity(0.65)
-                .onTapGesture { model.back() }
+                .onBackdropClick { model.back() }
             VStack(alignment: .leading, spacing: 18 * s) {
                 Text(title)
                     .font(.system(size: 34 * s, weight: .semibold))
@@ -162,7 +162,7 @@ struct InstallPromptView: View {
                          warn: tooSmall(choice))
                     info("Folder", prompt.destination, s)
                         .contentShape(Rectangle())
-                        .onTapGesture { model.changeInstallFolder(by: 1) }
+                        .onClick { model.changeInstallFolder(by: 1) }
                     if prompt.folder != nil, model.downloads.availableFolders.count > 1 {
                         Text("Press up or down, or click the folder, to choose another game folder.")
                             .font(.system(size: 17 * s))
@@ -239,7 +239,7 @@ struct InstallPromptView: View {
                     }
                     info("New folder", prompt.destination, s)
                         .contentShape(Rectangle())
-                        .onTapGesture { model.changeInstallFolder(by: 1) }
+                        .onClick { model.changeInstallFolder(by: 1) }
                     if model.folderChoices(prompt).count > 1 {
                         Text("Press up or down, or click the folder, to choose another game folder.")
                             .font(.system(size: 17 * s))
@@ -402,7 +402,7 @@ struct InstallPromptView: View {
             .background(primary ? Theme.accent.opacity(enabled ? 1 : 0.35) : (focused ? Color.white : Theme.tile))
             .focusFrame(focused, scale: s, radius: 4)
             .contentShape(Rectangle())
-            .onTapGesture { model.tapPrompt(index) }
+            .onClick(enabled: enabled) { model.tapPrompt(index) }
     }
 }
 

@@ -71,7 +71,7 @@ struct ReportGameView: View {
             .opacity(enabled ? 1 : 0.25)
             .padding(6 * s)
             .contentShape(Rectangle())
-            .onTapGesture {
+            .onClick(enabled: enabled) {
                 model.reportDraft.row = .runtime
                 model.moveReport(direction)
             }
@@ -92,7 +92,7 @@ struct ReportGameView: View {
                 .padding(10 * s)
                 .background(selected ? Theme.accent : Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 8 * s))
                 .contentShape(Rectangle())
-                .onTapGesture {
+                .onClick(enabled: !model.reportDraft.sending) {
                     guard !model.reportDraft.sending else { return }
                     model.reportDraft.row = .score
                     model.reportDraft.score = item.score
@@ -146,7 +146,7 @@ struct ReportGameView: View {
         .background(model.reportDraft.score == nil ? Theme.tile : Theme.accent)
         .focusFrame(model.reportDraft.row == .send, scale: s)
         .contentShape(Rectangle())
-        .onTapGesture {
+        .onClick(enabled: model.reportDraft.score != nil && !model.reportDraft.sending) {
             model.reportDraft.row = .send
             model.confirm()
         }

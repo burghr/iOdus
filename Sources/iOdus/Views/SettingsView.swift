@@ -21,7 +21,7 @@ struct SettingsView: View {
                         .focusFrame(model.focusedSettingsRow == row, scale: s)
                         .opacity(model.settingsFocus == .rows ? 1 : 0.75)
                         .contentShape(Rectangle())
-                        .onTapGesture { model.tapSettings(index) }
+                        .onClick(enabled: row.hasAction && !(row == .appUpdate && model.appUpdate.isBusy)) { model.tapSettings(index) }
                 }
             }
             .frame(maxWidth: 1000 * s, alignment: .leading)
@@ -221,7 +221,7 @@ struct SettingsTabList<Tab: SettingsTab>: View {
                             in: RoundedRectangle(cornerRadius: Theme.cornerRadius * s))
                 .focusFrame(selected && focused, scale: s, radius: Theme.cornerRadius)
                 .contentShape(Rectangle())
-                .onTapGesture { choose(tab) }
+                .onClick { choose(tab) }
             }
         }
         .frame(width: 280 * s)

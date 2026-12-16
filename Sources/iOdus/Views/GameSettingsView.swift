@@ -29,7 +29,7 @@ struct GameSettingsView: View {
                             .focusFrame(model.focusedGameSettingsRow == row, scale: s)
                             .opacity(model.gameSettingsFocus == .rows ? 1 : 0.75)
                             .contentShape(Rectangle())
-                            .onTapGesture { model.tapGameSettings(index) }
+                            .onClick { model.tapGameSettings(index) }
                     }
                     if model.gameSettingsCategory != .files {
                         Text("These settings are for this game only. Changes apply at the next start of the game.")

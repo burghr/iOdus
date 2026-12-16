@@ -2166,6 +2166,9 @@ enum DetailAction: Int, CaseIterable {
 enum SettingsRow: Int, CaseIterable {
     case account, installFolder, downloadLimit, rescan, fullScreen, performance, appUpdate, releaseNotes, updates, prereleases, runtime, vcRuntime,
          backend, exportLogs, about, support, offlinePC, askReport, reportAnyGame
+
+    /// False for a row that only shows information.
+    var hasAction: Bool { self != .about && self != .backend }
 }
 
 /// The state of the in-app update (Settings > Updates).

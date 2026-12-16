@@ -265,7 +265,7 @@ struct AchievementHubView: View {
                             .frame(height: rowHeight)
                             .focusFrame(model.hubIndex == i, scale: s)
                             .contentShape(Rectangle())
-                            .onTapGesture { model.tapHubTitle(i) }
+                            .onClick { model.tapHubTitle(i) }
                             .scrollAnchor(i)
                     }
                 }

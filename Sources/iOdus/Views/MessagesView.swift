@@ -51,7 +51,7 @@ struct MessagesView: View {
                             .frame(height: rowHeight)
                             .focusFrame(model.messageIndex == i, scale: s)
                             .contentShape(Rectangle())
-                            .onTapGesture { model.tapConversation(i) }
+                            .onClick { model.tapConversation(i) }
                             .scrollAnchor(i)
                     }
                 }
@@ -213,7 +213,7 @@ struct ConversationView: View {
                 Image(systemName: "paperplane.fill")
                     .foregroundStyle(draft.isEmpty ? Theme.textSecondary : Theme.accentBright)
                     .contentShape(Rectangle())
-                    .onTapGesture { model.sendDraft() }
+                    .onClick(enabled: !draft.isEmpty) { model.sendDraft() }
             }
         }
         .font(.system(size: 20 * s))
@@ -305,6 +305,6 @@ struct SocialHeader: View {
         .frame(height: 40 * s)
         .background(selected ? Theme.accent : .clear, in: Capsule())
         .contentShape(Capsule())
-        .onTapGesture { model.switchSocialTab(to: screen) }
+        .onClick { model.switchSocialTab(to: screen) }
     }
 }

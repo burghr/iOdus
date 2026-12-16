@@ -44,7 +44,7 @@ struct RuntimesView: View {
                                    showsScore: gameID != nil, score: gameID.flatMap { model.runtimeScore(row, for: $0) })
                         .focusFrame(model.runtimeIndex == i, scale: s)
                         .contentShape(Rectangle())
-                        .onTapGesture { model.tapRuntime(i) }
+                        .onClick { model.tapRuntime(i) }
                 }
                 if !rows.contains(where: { $0.family != nil }) {
                     if !rows.isEmpty { Spacer().frame(height: 14 * s) }
@@ -224,7 +224,7 @@ struct RuntimeFamilyBox: View {
                     .frame(height: 56 * s)
                     .background(on ? Theme.accent.opacity(0.85) : Color.clear)
                     .contentShape(Rectangle())
-                    .onTapGesture { choose(family) }
+                    .onClick { choose(family) }
             }
         }
         .background(Theme.tile.opacity(0.9))

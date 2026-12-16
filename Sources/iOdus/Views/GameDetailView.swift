@@ -219,7 +219,7 @@ struct GameDetailView: View {
             .frame(width: 52 * s, height: 60 * s)
             .background(isFocused(index) ? Color.white : Theme.accent)
             .contentShape(Rectangle())
-            .onTapGesture { model.tapDetail(index) }
+            .onClick { model.tapDetail(index) }
             .accessibilityLabel(DetailAction.playMenu.title(for: game))
     }
 
@@ -237,7 +237,7 @@ struct GameDetailView: View {
                 .frame(width: 260 * s, height: 54 * s)
                 .background(i == focus ? Color.white : .clear, in: RoundedRectangle(cornerRadius: 4 * s))
                 .contentShape(Rectangle())
-                .onTapGesture { model.tapPlayMenu(i) }
+                .onClick { model.tapPlayMenu(i) }
             }
         }
         .padding(6 * s)
@@ -275,6 +275,6 @@ struct GameDetailView: View {
         .frame(height: 60 * s)
         .background(primary ? Theme.accent : (focused ? Color.white : Theme.tile.opacity(0.9)))
         .contentShape(Rectangle())
-        .onTapGesture { model.tapDetail(index) }
+        .onClick { model.tapDetail(index) }
     }
 }

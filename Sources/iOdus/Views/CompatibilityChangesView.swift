@@ -24,7 +24,7 @@ struct CompatibilityChangesView: View {
                                            detail: "compat/games.json: every recipe, with the reason for each change.", scale: s)
                         .focusFrame(model.changesIndex == sourceRow, scale: s)
                         .id(sourceRow)
-                        .onTapGesture {
+                        .onClick {
                             model.changesIndex = sourceRow
                             model.confirm()
                         }

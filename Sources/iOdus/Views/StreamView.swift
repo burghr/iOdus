@@ -138,7 +138,7 @@ private struct SignInFrame: View {
                     .frame(height: 40 * s)
                     .background(Theme.tile, in: Capsule())
                     .contentShape(Capsule())
-                    .onTapGesture { model.stopStream(message: nil) }
+                    .onClick { model.stopStream(message: nil) }
             }
             HStack(spacing: 8 * s) {
                 Image(systemName: "lock.fill")
@@ -239,7 +239,7 @@ private struct StreamMenu: View {
         let s = scale
         ZStack {
             Color.black.opacity(0.6)
-                .onTapGesture { model.back() }
+                .onBackdropClick { model.back() }
             VStack(alignment: .leading, spacing: 14 * s) {
                 Text(session.title)
                     .font(.system(size: 30 * s, weight: .semibold))
@@ -262,7 +262,7 @@ private struct StreamMenu: View {
                     .background(focused ? Color.white : Theme.tile)
                     .focusFrame(focused, scale: s, radius: 4)
                     .contentShape(Rectangle())
-                    .onTapGesture { model.tapStreamMenu(i) }
+                    .onClick { model.tapStreamMenu(i) }
                 }
                 HStack(spacing: 20 * s) {
                     hint("A", Theme.buttonA, "Select", s)

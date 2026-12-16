@@ -72,13 +72,13 @@ struct HomeView: View {
                 GameTile(game: game, scale: s, score: model.tileScore(for: game), hasUpdate: model.availableUpdate(for: game) != nil)
                     .frame(width: i == index ? big : small, height: i == index ? big : small)
                     .focusFrame(focusedRow && index == i, scale: s)
-                    .onTapGesture { model.tapHome(row: 0, index: i) }
+                    .onClick { model.tapHome(row: 0, index: i) }
             }
             let allSize = index == model.recent.count ? big : small
             AllGamesTile(count: model.games.count, scale: s)
                 .frame(width: allSize, height: allSize)
                 .focusFrame(focusedRow && index == model.recent.count, scale: s)
-                .onTapGesture { model.tapHome(row: 0, index: model.recent.count) }
+                .onClick { model.tapHome(row: 0, index: model.recent.count) }
         }
         .offset(x: offset)
         .animation(.easeOut(duration: 0.18), value: index)
@@ -111,7 +111,7 @@ struct HomeView: View {
                 }
                 .focusFrame(focused, scale: s)
                 .contentShape(Rectangle())
-                .onTapGesture { model.tapHome(row: 1, index: i) }
+                .onClick { model.tapHome(row: 1, index: i) }
             }
         }
     }

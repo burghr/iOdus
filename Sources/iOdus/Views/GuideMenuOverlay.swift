@@ -55,7 +55,7 @@ struct GuideMenuView: View {
         return ZStack(alignment: .leading) {
             Color.black.opacity(0.55)
                 .contentShape(Rectangle())
-                .onTapGesture { onBackdrop() }
+                .onBackdropClick { onBackdrop() }
             VStack(alignment: .leading, spacing: 0) {
                 header(s)
                     .padding(.bottom, 26 * s)
@@ -110,7 +110,7 @@ struct GuideMenuView: View {
         VStack(alignment: .leading, spacing: 10 * s) {
             ForEach(Array(state.items.enumerated()), id: \.offset) { i, item in
                 row(item.title, symbol: item.symbol, focused: state.index == i, s)
-                    .onTapGesture { onTap(i) }
+                    .onClick { onTap(i) }
                 if item == .resume || item == .backToApp {
                     Rectangle().fill(Color(white: 0.22)).frame(height: 1)
                         .padding(.vertical, 6 * s)
@@ -130,9 +130,9 @@ struct GuideMenuView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 14 * s)
             row("Close", symbol: "xmark.circle.fill", focused: state.confirmIndex == 0, s)
-                .onTapGesture { onTapConfirm(0) }
+                .onClick { onTapConfirm(0) }
             row("Cancel", symbol: "arrow.uturn.backward", focused: state.confirmIndex == 1, s)
-                .onTapGesture { onTapConfirm(1) }
+                .onClick { onTapConfirm(1) }
         }
     }
 

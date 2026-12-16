@@ -36,7 +36,7 @@ struct SearchBar: View {
             if !text.isEmpty {
                 Image(systemName: "xmark.circle.fill")
                     .foregroundStyle(Theme.textSecondary)
-                    .onTapGesture(perform: onClear)
+                    .onClick(perform: onClear)
             }
         }
         .font(.system(size: 20 * s))
@@ -48,6 +48,7 @@ struct SearchBar: View {
         .focusFrame(focused, scale: s, radius: 24)
         .contentShape(Capsule())
         .onTapGesture(perform: onTap)
+        .pointerStyle(.horizontalText)
     }
 }
 
@@ -206,7 +207,7 @@ struct StoreView: View {
                                   badgesGamePass: badgesGamePass)
                             .frame(width: tile, height: tile)
                             .focusFrame(model.storeFocus == .rows && model.storeRow == r && focusedIndex == i, scale: s)
-                            .onTapGesture { model.tapStoreTile(row: r, index: i) }
+                            .onClick { model.tapStoreTile(row: r, index: i) }
                             .id(i)
                     }
                     if row.hasMore {
@@ -214,7 +215,7 @@ struct StoreView: View {
                             .frame(width: tile, height: tile)
                             .focusFrame(model.storeFocus == .rows && model.storeRow == r && focusedIndex == row.items.count,
                                         scale: s)
-                            .onTapGesture { model.tapStoreTile(row: r, index: row.items.count) }
+                            .onClick { model.tapStoreTile(row: r, index: row.items.count) }
                             .id(row.items.count)
                     }
                 }
@@ -263,7 +264,7 @@ struct StoreView: View {
                               badgesGamePass: !(model.storeBrowse?.items.allSatisfy(\.gamePass) ?? false))
                         .frame(width: tile, height: tile)
                         .focusFrame(model.storeFocus == .results && model.storeResultIndex == i, scale: s)
-                        .onTapGesture { model.tapStoreResult(i) }
+                        .onClick { model.tapStoreResult(i) }
                         .onAppear { model.storeTileShown(i) }
                 }
             }
@@ -436,7 +437,7 @@ struct StoreItemView: View {
                 .background(Theme.accent)
                 .focusFrame(model.storeItemIndex == 0 && model.storeMedia == nil, scale: s, radius: 4)
                 .contentShape(Rectangle())
-                .onTapGesture { model.storeItemIndex = 0; model.openOnXbox(item.id) }
+                .onClick { model.storeItemIndex = 0; model.openOnXbox(item.id) }
                 .padding(.top, 6 * s)
                 Text("iOdus cannot buy or claim games. A game that you get on xbox.com shows in your library when you start iOdus again.")
                     .font(.system(size: 16 * s))
@@ -498,7 +499,7 @@ struct StoreMediaStrip: View {
                         .frame(width: width, height: height)
                         .clipped()
                         .focusFrame(model.storeMedia == nil && focused == i, scale: s, radius: 4)
-                        .onTapGesture { model.tapStoreMedia(i) }
+                        .onClick { model.tapStoreMedia(i) }
                         .id(i)
                     }
                 }

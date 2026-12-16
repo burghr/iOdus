@@ -74,7 +74,7 @@ struct CompatibilityView: View {
                 rowView(row, s)
                     .focusFrame(focus == index + offset, scale: s)
                     .id(index + offset)
-                    .onTapGesture {
+                    .onClick {
                         model.compatibilityIndex = index + offset
                         model.confirm()
                     }

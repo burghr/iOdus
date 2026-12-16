@@ -15,7 +15,7 @@ struct TopBar: View {
                     .frame(width: 52 * s, height: 52 * s)
                     .background(Color.white.opacity(0.10), in: Circle())
                     .contentShape(Circle())
-                    .onTapGesture { model.back() }
+                    .onClick { model.back() }
                     .help("Back")
             }
             if !model.gamertag.isEmpty {
@@ -41,17 +41,17 @@ struct TopBar: View {
             HStack(spacing: 26 * s) {
                 BellIndicator(unread: model.notifications.filter { !$0.read }.count, scale: s)
                     .contentShape(Rectangle())
-                    .onTapGesture {
+                    .onClick {
                         if model.statusPanel == .notifications { model.statusPanel = nil } else { model.openNotifications() }
                     }
                     .help("Notifications")
                 ControllerIndicator(controllers: model.controllers, scale: s)
                     .contentShape(Rectangle())
-                    .onTapGesture { model.toggleStatusPanel(.controllers) }
+                    .onClick { model.toggleStatusPanel(.controllers) }
                     .help("Controllers")
                 NetworkIndicator(status: model.network, scale: s)
                     .contentShape(Rectangle())
-                    .onTapGesture { model.toggleStatusPanel(.network) }
+                    .onClick { model.toggleStatusPanel(.network) }
                     .help("Network")
                 TimelineView(.everyMinute) { context in
                     Text(context.date, format: .dateTime.hour().minute())
@@ -171,7 +171,7 @@ struct ButtonHints: View {
                             in: Capsule())
                 .contentShape(Capsule())
                 .onHover { inside in hovered = inside ? hint.id : (hovered == hint.id ? nil : hovered) }
-                .onTapGesture { press(hint.button) }
+                .onClick { press(hint.button) }
             }
         }
     }

@@ -535,7 +535,7 @@ struct AccountView: View {
         .background(Theme.accent)
         .focusFrame(true, scale: s, radius: 4)
         .contentShape(Rectangle())
-        .onTapGesture { model.confirm() }
+        .onClick { model.confirm() }
         .padding(.top, 20 * s)
     }
 }

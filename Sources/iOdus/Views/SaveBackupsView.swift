@@ -53,7 +53,7 @@ struct SaveBackupsView: View {
                             .frame(height: rowHeight)
                             .focusFrame(model.backupIndex == i, scale: s)
                             .contentShape(Rectangle())
-                            .onTapGesture { model.tapBackup(i) }
+                            .onClick { model.tapBackup(i) }
                             .scrollAnchor(i)
                     }
                 }

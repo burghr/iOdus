@@ -76,7 +76,7 @@ struct GameFoldersView: View {
         .background(Theme.tile, in: RoundedRectangle(cornerRadius: 4 * s))
         .focusFrame(model.gameFolderIndex == index, scale: s)
         .contentShape(Rectangle())
-        .onTapGesture { model.tapGameFolder(index) }
+        .onClick { model.tapGameFolder(index) }
         .scrollAnchor(index)
     }
 }

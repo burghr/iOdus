@@ -209,7 +209,7 @@ struct SetupView: View {
         .opacity(choice.installed ? 0.6 : 1)
         .focusFrame(focused, scale: s, radius: 4)
         .contentShape(Rectangle())
-        .onTapGesture { if !choice.installed { model.tapSetup(.choice(index)) } }
+        .onClick(enabled: !choice.installed) { if !choice.installed { model.tapSetup(.choice(index)) } }
     }
 
     private func hint(_ text: String, _ s: CGFloat) -> some View {
@@ -279,7 +279,7 @@ struct SetupView: View {
             .font(.system(size: 17 * s, weight: .medium))
             .foregroundStyle(Theme.accentBright)
             .contentShape(Rectangle())
-            .onTapGesture { NSWorkspace.shared.open(url) }
+            .onClick { NSWorkspace.shared.open(url) }
     }
 
     /// "/Applications" or "~/Applications" for a button label.
@@ -349,7 +349,7 @@ struct SetupView: View {
         .background(focused ? Color.white : Theme.tile.opacity(0.9))
         .focusFrame(focused, scale: s, radius: 4)
         .contentShape(Rectangle())
-        .onTapGesture { model.tapSetup(.license) }
+        .onClick { model.tapSetup(.license) }
     }
 
     /// A focusable button. `dimmed` shows a button that needs the license first.
@@ -368,6 +368,6 @@ struct SetupView: View {
         .opacity(dimmed && !focused ? 0.45 : 1)
         .focusFrame(focused, scale: s, radius: 4)
         .contentShape(Rectangle())
-        .onTapGesture { model.tapSetup(item) }
+        .onClick { model.tapSetup(item) }
     }
 }
