@@ -1616,6 +1616,14 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func yPressed() {
+        if case .runtimes(nil) = screen, stream == nil, setup == nil, installPrompt == nil, statusPanel == nil {
+            updateFocusedRuntime()
+        } else {
+            focusSearch()
+        }
+    }
+
     // MARK: - Mouse
 
     func tapHome(row: Int, index: Int) {

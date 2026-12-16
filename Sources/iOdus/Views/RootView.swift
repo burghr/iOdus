@@ -149,6 +149,7 @@ extension RootView {
             }
             switch text.lowercased() {
             case "x": if press.phase == .down { model.xPressed() }
+            case "y": if press.phase == .down { model.yPressed() }
             case "/": model.focusSearch()
             default: return false
             }
@@ -399,8 +400,13 @@ struct RootContent: View {
             if model.runtimeIndex >= 0, model.runtimeIndex < rows.count, case .available = rows[model.runtimeIndex] {
                 return [.init(.a, "Download"), .init(.b, "Back")]
             }
-            return id == nil ? [.init(.a, "Set as default"), .init(.b, "Back"), .init(.x, "Prepare again")]
-                : [.init(.a, "Use"), .init(.b, "Back")]
+            if id == nil {
+                let hints: [ButtonHint] = [.init(.a, "Set as default"), .init(.b, "Back"), .init(.x, "Prepare again")]
+                guard model.runtimeIndex >= 0, model.runtimeIndex < rows.count, model.runtimeDownload == nil,
+                      model.runtimeRowUpdate(rows[model.runtimeIndex], for: nil) != nil else { return hints }
+                return hints + [.init(.y, "Update")]
+            }
+            return [.init(.a, "Use"), .init(.b, "Back")]
         case .gameSettings(let id):
             guard let row = model.focusedGameSettingsRow else { return [.init(.a, "Select"), .init(.b, "Back")] }
             let action = switch row {

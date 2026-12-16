@@ -40,7 +40,8 @@ struct RuntimesView: View {
                     // "Use the default" stands apart from the runtimes, as the Game settings groups do.
                     if i == 1, rows.first == .useDefault { Spacer().frame(height: 14 * s) }
                     RuntimeRowView(row: row, defaultRuntime: model.defaultRuntime(for: gameID), selected: i == inUse,
-                                   download: model.runtimeDownload, release: rowRelease(row), scale: s,
+                                   download: model.runtimeDownload, update: model.runtimeRowUpdate(row, for: gameID),
+                                   release: rowRelease(row), startUpdate: { model.tapRuntimeUpdate(i) }, scale: s,
                                    showsScore: gameID != nil, score: gameID.flatMap { model.runtimeScore(row, for: $0) })
                         .focusFrame(model.runtimeIndex == i, scale: s)
                         .contentShape(Rectangle())
@@ -86,9 +87,9 @@ struct RuntimesView: View {
         return "No FEX runtime is installed. Download one in Settings > Runtimes."
     }
 
-    /// The installed release of a download row (an update), or nil.
+    /// The release of an installed runtime, or nil.
     private func rowRelease(_ row: RuntimeRow) -> Int? {
-        if case .available(let download) = row { return model.installedRelease(download.id) }
+        if case .installed(let runtime) = row { return model.installedRelease(runtime.id) }
         return nil
     }
 }
@@ -98,7 +99,9 @@ struct RuntimeRowView: View {
     let defaultRuntime: GameRuntime
     let selected: Bool
     let download: RuntimeDownloadState?
-    let release: Int?                   // For an update: the installed release
+    let update: RuntimeDownload?        // A newer release of an installed runtime
+    let release: Int?                   // The installed release
+    let startUpdate: () -> Void
     let scale: CGFloat
     var showsScore = false              // On a game page: how well the game runs with this runtime
     var score: CompatibilityScores.Score?
@@ -122,13 +125,22 @@ struct RuntimeRowView: View {
             }
             Spacer()
             if showsScore { scoreView(s) }
-            ZStack(alignment: .trailing) {
+            HStack(spacing: 24 * s) {
+                if update != nil, !isDownloading {
+                    Text("Update")
+                        .font(.system(size: 18 * s, weight: .medium))
+                        .padding(.horizontal, 18 * s)
+                        .padding(.vertical, 8 * s)
+                        .background(Theme.accent.opacity(0.85))
+                        .contentShape(Rectangle())
+                        .onClick(perform: startUpdate)
+                }
                 if selected {
                     Label("In use", systemImage: "checkmark.circle.fill")
                         .font(.system(size: 18 * s, weight: .medium))
                         .foregroundStyle(Theme.accentBright)
                 } else if case .available = row, !isDownloading {
-                    Text(release == nil ? "Download" : "Update")
+                    Text("Download")
                         .font(.system(size: 18 * s, weight: .medium))
                         .foregroundStyle(Theme.textSecondary)
                 }
@@ -153,8 +165,18 @@ struct RuntimeRowView: View {
     }
 
     private var isDownloading: Bool {
-        if case .available(let d) = row { return download?.id == d.id }
-        return false
+        switch row {
+        case .useDefault: return false
+        case .installed(let runtime): return download?.id == runtime.id
+        case .available(let d): return download?.id == d.id
+        }
+    }
+
+    private var progressText: String? {
+        guard isDownloading, let state = download else { return nil }
+        if state.installing { return "Checking and installing…" }
+        let percent = state.total > 0 ? Int(Double(state.done) / Double(state.total) * 100) : 0
+        return "Downloading \(Bytes.text(state.done)) of \(Bytes.text(state.total)) · \(percent)%"
     }
 
     private var symbol: String {
@@ -178,15 +200,15 @@ struct RuntimeRowView: View {
         case .useDefault:
             return "Now: \(defaultRuntime.displayName)"
         case .installed(let runtime):
+            if let progressText { return progressText }
+            if let update {
+                return "Release \(update.release) is available (installed: \(release ?? 0)) · \(Bytes.text(update.downloadBytes)) download"
+            }
             if let problem = runtime.problem { return problem }
             return (runtime.isPrepared ? "Prefix ready" : "The prefix is prepared at the first game start")
         case .available(let d):
-            if let state = download, state.id == d.id {
-                if state.installing { return "Checking and installing…" }
-                let percent = state.total > 0 ? Int(Double(state.done) / Double(state.total) * 100) : 0
-                return "Downloading \(Bytes.text(state.done)) of \(Bytes.text(state.total)) · \(percent)%"
-            }
-            let what = "Wine \(d.wineVersion) · " + (release.map { "Release \(d.release) (installed: \($0))" } ?? "Not installed")
+            if let progressText { return progressText }
+            let what = "Wine \(d.wineVersion) · Not installed"
             if let fex = d.fex {
                 return "\(what) · \(Bytes.text(fex.archives.reduce(0) { $0 + $1.size })) download · native Apple silicon, beta"
             }

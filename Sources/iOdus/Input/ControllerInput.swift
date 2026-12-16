@@ -196,7 +196,7 @@ final class ControllerInput {
             if pressed { MainActor.assumeIsolated { self?.app { $0.xPressed() } } }
         }
         pad.buttonY.pressedChangedHandler = { [weak self] _, _, pressed in
-            if pressed { MainActor.assumeIsolated { self?.app { $0.focusSearch() } } }
+            if pressed { MainActor.assumeIsolated { self?.app { $0.yPressed() } } }
         }
         pad.leftShoulder.pressedChangedHandler = { [weak self] _, _, pressed in
             if pressed { MainActor.assumeIsolated { self?.app { $0.shoulder(-1) } } }

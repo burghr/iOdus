@@ -72,7 +72,7 @@ struct RuntimeChoice {
 enum RuntimeRow: Equatable {
     case useDefault                     // Game page only: the game uses the default
     case installed(GameRuntime)
-    case available(RuntimeDownload)     // Settings only: not installed, or a newer release
+    case available(RuntimeDownload)     // Not installed. An update shows in the installed row.
 
     /// The kind of runtime; nil for "Use the default".
     var family: RuntimeFamily? {
@@ -210,7 +210,10 @@ extension AppModel {
     func updateRuntime(_ download: RuntimeDownload) {
         openRuntimes(gameID: nil)
         runtimeFamily = download.family
-        runtimeIndex = runtimeRows(for: nil).firstIndex(of: .available(download)) ?? runtimeIndex
+        runtimeIndex = runtimeRows(for: nil).firstIndex {
+            if case .installed(let runtime) = $0 { return runtime.id == download.id }
+            return $0 == .available(download)
+        } ?? runtimeIndex
         downloadRuntime(download)
     }
 
@@ -226,12 +229,33 @@ extension AppModel {
 
     /// The rows of one technology (the box under the technology choice).
     func runtimeRows(for gameID: Game.ID?, family: RuntimeFamily) -> [RuntimeRow] {
-        // Downloads show on the Settings page and on a game page: not installed, or a newer release.
+        // Each runtime has one row: an update shows in the row of the installed runtime.
         let rows: [RuntimeRow] = runtimes.map { .installed($0) }
-            + availableDownloads.filter { download in gameID == nil || !runtimes.contains { $0.id == download.id } }
+            + availableDownloads.filter { download in !runtimes.contains { $0.id == download.id } }
                 .map { .available($0) }
         let mine = rows.filter { $0.family == family }
         return gameID == nil ? mine : [.useDefault] + mine
+    }
+
+    /// The update in an installed row of the Settings page, or nil.
+    func runtimeRowUpdate(_ row: RuntimeRow, for gameID: Game.ID?) -> RuntimeDownload? {
+        guard gameID == nil, case .installed(let runtime) = row else { return nil }
+        return availableDownloads.first { $0.id == runtime.id }
+    }
+
+    /// Y on the Settings page of runtimes: update the focused runtime.
+    func updateFocusedRuntime() {
+        guard case .runtimes(nil) = screen else { return }
+        let rows = runtimeRows(for: nil)
+        guard runtimeIndex >= 0, runtimeIndex < rows.count,
+              let update = runtimeRowUpdate(rows[runtimeIndex], for: nil) else { return }
+        downloadRuntime(update)
+    }
+
+    /// A click on "Update" in a row.
+    func tapRuntimeUpdate(_ index: Int) {
+        runtimeIndex = index
+        updateFocusedRuntime()
     }
 
     /// The runtime that the game or the default uses now.

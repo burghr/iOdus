@@ -71,4 +71,28 @@ final class RuntimeUpdateTests: XCTestCase {
         model.runtimeDownload = RuntimeDownloadState(id: "crossover-26.3")
         XCTAssertNotNil(model.runtimeInstallBlock(game))
     }
+
+    func testAnUpdateShowsInTheRowOfTheInstalledRuntime() throws {
+        let model = try makeModel(installed: 6)
+        let rows = model.runtimeRows(for: nil, family: .d3dmetal)
+        let mine = rows.filter {
+            switch $0 {
+            case .installed(let runtime): runtime.id == "crossover-26.3"
+            case .available(let download): download.id == "crossover-26.3"
+            case .useDefault: false
+            }
+        }
+        XCTAssertEqual(mine.count, 1)
+        let row = try XCTUnwrap(mine.first)
+        XCTAssertEqual(model.runtimeRowUpdate(row, for: nil)?.release, 7)
+        XCTAssertNil(model.runtimeRowUpdate(row, for: game.id), "A game page only chooses a runtime.")
+        // The progress stays in the same row.
+        model.runtimeDownload = RuntimeDownloadState(id: "crossover-26.3", installing: true)
+        XCTAssertEqual(model.runtimeRows(for: nil, family: .d3dmetal).count, rows.count)
+    }
+
+    func testACurrentRuntimeHasNoUpdateInItsRow() throws {
+        let model = try makeModel(installed: 7)
+        XCTAssertTrue(model.runtimeRows(for: nil, family: .d3dmetal).allSatisfy { model.runtimeRowUpdate($0, for: nil) == nil })
+    }
 }

@@ -181,7 +181,7 @@ struct ButtonHints: View {
         case .a: model.confirm()
         case .b: model.back()
         case .x: model.xPressed()
-        case .y: model.focusSearch()
+        case .y: model.yPressed()
         }
     }
 }
