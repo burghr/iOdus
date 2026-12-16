@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": 5,
+  "version": 6,
   "games": [
     {
       "title": "DIRT 5",
@@ -46,6 +46,12 @@
       "ids": ["9NKGNMNK3K3Z"],
       "why": "The game clips the cursor to the middle of the screen and unclips it in each frame. The Mac driver held back the mouse events for each change, so the mouse lagged and stopped at the edge of the screen. The Wine 11 runtime with winemac-cursor-clip-each-frame.patch fixes it (tested 2026-12-10). The FEX runtime has a normal mouse but a lower frame rate.",
       "runtime": "crossover-26.3"
+    },
+    {
+      "title": "Football Manager 27",
+      "ids": ["9N4NKMXDZCX6"],
+      "why": "The copy protection of the game uses the debug registers of an x86 processor. Rosetta 2 does not have them, so the game crashes on the CrossOver runtimes. FEX has them. The copy protection also writes to memory pages that already ran code. Our first tests on the Highball runtime crashed there, and the iOdus patched runtime has the fix (Highball patch 0058). A later test on the Highball runtime worked too (2026-12-09).",
+      "note": "This game works only on macOS 27 or later, because it needs an arm64 runtime. It crashes on the CrossOver runtimes."
     }
   ]
 }
