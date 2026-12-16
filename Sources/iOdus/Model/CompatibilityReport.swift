@@ -48,6 +48,9 @@ struct CompatibilityReport: Equatable {
         case "IODUS_PLAYFAB_ADAPTER":
             return Line(symbol: "icloud", title: "Uses the PlayFab save proxy",
                         detail: "The game's own save library does not work in Wine.")
+        case "IODUS_FFX_GUARD":
+            return Line(symbol: "shield", title: "Uses the AMD FSR guard",
+                        detail: "It refuses graphics pipelines that crash Apple's shader converter.")
         case "CX_FWD_COMPAT_GL_CTX":
             return Line(symbol: "square.stack.3d.up", title: "Asks for an OpenGL context that macOS has",
                         detail: "macOS has only forward-compatible OpenGL contexts.")

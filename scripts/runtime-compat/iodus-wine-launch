@@ -48,4 +48,23 @@ if [ "$STAGED" = 1 ]; then
   export WINEDLLOVERRIDES
   echo "iOdus: PlayFab save proxy staged" >&2
 fi
+# AMD FSR loader: when IODUS_FFX_GUARD_DLL names the guard (ffx-loader-guard.c), it
+# takes the place of the game's amd_fidelityfx_loader_dx12.dll in the temporary launch
+# folder, and the loader stays available as iodus_ffx_native.dll. Only a link changes,
+# never an installed game file. Without it, The Witcher 3 stops with a black screen.
+if [ -n "${IODUS_FFX_GUARD_DLL:-}" ] && [ -f "$IODUS_FFX_GUARD_DLL" ] && [ -n "$EXE" ]; then
+  VIEW=$(dirname "$EXE")
+  LOADER="$VIEW/amd_fidelityfx_loader_dx12.dll"
+  case "$VIEW/" in
+    */.xodus-chain-*/*|*/.xodus-offline-*/*)
+      if [ -L "$LOADER" ]; then
+        TARGET=$(readlink "$LOADER")
+        rm -f "$VIEW/iodus_ffx_native.dll"
+        ln -s "$TARGET" "$VIEW/iodus_ffx_native.dll" && rm "$LOADER" && cp "$IODUS_FFX_GUARD_DLL" "$LOADER" \
+          || { echo "iOdus: FSR guard staging failed" >&2; exit 70; }
+        echo "iOdus: FSR guard staged" >&2
+      fi
+      ;;
+  esac
+fi
 exec "$REAL" "$@"

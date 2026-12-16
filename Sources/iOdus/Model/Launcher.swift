@@ -344,6 +344,11 @@ final class GameLauncher {
             if extra["IODUS_PLAYFAB_ADAPTER"] == "1", fm.fileExists(atPath: proxy.path) {
                 extra["IODUS_PLAYFAB_PROXY"] = proxy.path
             }
+            // The guard for the AMD FSR loader and the Direct3D 12 device (The Witcher 3).
+            let guardDLL = runtime.componentFolder.appendingPathComponent("compat/ffx-loader-guard.dll")
+            if extra["IODUS_FFX_GUARD"] == "1", fm.fileExists(atPath: guardDLL.path) {
+                extra["IODUS_FFX_GUARD_DLL"] = guardDLL.path
+            }
         }
         extra.merge(overlayMode.gameEnvironment) { _, new in new }
         extra.merge(TestSwitches.frameLog()) { _, new in new }

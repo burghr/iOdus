@@ -23,8 +23,8 @@ struct GameRecipes: Equatable {
     var recipes: [String: Recipe] = [:]
 
     /// The variables a recipe can set: D3DMetal's settings that take a value or a
-    /// switch, the OpenGL forward-compatible context of CrossOver, and the PlayFab save
-    /// adapter. The file comes from the network, so every other name is dropped: other
+    /// switch, the OpenGL forward-compatible context of CrossOver, the PlayFab save
+    /// adapter, and the AMD FSR guard. The file comes from the network, so every other name is dropped: other
     /// variables can load code (D3DM_NVNGX_PATH names a library), point Wine or the
     /// backend at other files, or force a save upload.
     static let allowedNames: Set<String> = [
@@ -34,7 +34,7 @@ struct GameRecipes: Equatable {
         "D3DM_LOD_BIAS", "D3DM_MAX_FPS", "D3DM_MIN_LOD_CLAMP", "D3DM_MTL4", "D3DM_MULTITHREADED_INTERFACE_ENABLE",
         "D3DM_POSITION_INVARIANCE", "D3DM_RETAIN_REFERENCES", "D3DM_SAMPLE_NAN_TO_ZERO", "D3DM_SHOW_HUD_STATS",
         "D3DM_SUPPORT_DXR", "D3DM_VENDOR_ID", "D3DM_WAIT_ON_RESET",
-        "CX_FWD_COMPAT_GL_CTX", "IODUS_PLAYFAB_ADAPTER",
+        "CX_FWD_COMPAT_GL_CTX", "IODUS_PLAYFAB_ADAPTER", "IODUS_FFX_GUARD",
     ]
 
     static func allowed(_ key: String) -> Bool { allowedNames.contains(key) }

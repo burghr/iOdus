@@ -12,6 +12,11 @@ The Gaming Services version that iOdus writes at a game start
 (`GameRuntime.applyGamingServicesVersion`) follows Xodus Nexus,
 `scripts/runtime-compat/gaming-services-version.c` (MIT).
 
+The causes that `ffx-loader-guard.c` corrects (The Witcher 3) were found by the authors of
+[witcher3-crossover-fix](https://github.com/tholtman1-del/witcher3-crossover-fix) and
+[witcher3-501-crossover-fix](https://github.com/Dellety/witcher3-501-crossover-fix) (MIT).
+The code is written for iOdus.
+
 `iodus-wine-launch` does on macOS what the Xodus Nexus `wine-launcher.c` does
 on Linux for the PlayFab save proxy. It is written for iOdus.
 

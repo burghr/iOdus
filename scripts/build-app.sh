@@ -39,7 +39,9 @@ for dll in $DLLS; do
   [ -f "$COMPONENTS/$dll" ] || { echo "Missing runtime DLL: $COMPONENTS/$dll" >&2; exit 1; }
 done
 [ -f "$COMPONENTS/highball-d3d12-shim.dll" ] || { echo "Missing: $COMPONENTS/highball-d3d12-shim.dll (scripts/build-runtime.sh)" >&2; exit 1; }
-[ -f "$COMPONENTS/compat/PlayFabGameSave.dll" ] || { echo "Missing: $COMPONENTS/compat/PlayFabGameSave.dll (scripts/build-runtime.sh)" >&2; exit 1; }
+for dll in PlayFabGameSave ffx-loader-guard; do
+  [ -f "$COMPONENTS/compat/$dll.dll" ] || { echo "Missing: $COMPONENTS/compat/$dll.dll (scripts/build-runtime.sh)" >&2; exit 1; }
+done
 
 echo "== Build iOdus (release)"
 swift build -c release --package-path "$ROOT"
@@ -60,6 +62,8 @@ cp "$ROOT/scripts/runtime-compat/iodus-wine-launch" "$APP/Contents/Resources/run
 chmod 755 "$APP/Contents/Resources/runtime/iodus-wine-launch"
 mkdir -p "$APP/Contents/Resources/runtime/compat"
 cp "$COMPONENTS/compat/PlayFabGameSave.dll" "$APP/Contents/Resources/runtime/compat/"
+# The guard for the AMD FSR loader of The Witcher 3 (iodus-wine-launch).
+cp "$COMPONENTS/compat/ffx-loader-guard.dll" "$APP/Contents/Resources/runtime/compat/"
 # The d3d12.dll layer for the D3DMetal 4 beta runtime (RuntimeInstaller.addD3DMetal4).
 cp "$COMPONENTS/highball-d3d12-shim.dll" "$APP/Contents/Resources/runtime/compat/"
 
