@@ -1,0 +1,874 @@
+gameinput: Implement the version 3 API for gamepads on top of XInput.
+
+Wine has only a stub. A game that then falls back to its own XInput code can
+crash at the start (The Witcher 3).
+
+--- a/dlls/gameinput/Makefile.in
++++ b/dlls/gameinput/Makefile.in
+@@ -1,7 +1,9 @@
+ MODULE     = gameinput.dll
+ EXTRADEFS  = -D_GAMEINPUT_
++IMPORTS    = xinput
+ 
+ EXTRADLLFLAGS = -Wb,--prefer-native
+ 
+ SOURCES = \
+-	gameinput.c
++	gameinput.c \
++	v3.c
+--- a/dlls/gameinput/gameinput.spec
++++ b/dlls/gameinput/gameinput.spec
+@@ -1,3 +1,4 @@
+ @ stdcall GameInputCreate(ptr)
++@ stdcall GameInputInitialize(ptr ptr)
+ @ stdcall -private DllCanUnloadNow()
+ @ stdcall -private DllGetClassObject(ptr ptr ptr)
+--- a/dlls/gameinput/v3.c
++++ b/dlls/gameinput/v3.c
+@@ -0,0 +1,846 @@
++/*
++ * GameInput API version 3: gamepads, on top of XInput
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#include <stddef.h>
++#include <stdarg.h>
++#include <stdint.h>
++#include <string.h>
++#include <stdbool.h>
++
++#define COBJMACROS
++#include "windef.h"
++#include "winbase.h"
++#include "unknwn.h"
++#include "xinput.h"
++
++#include "wine/debug.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(ginput);
++
++/* The layouts follow the public GameInput 3.x interface. include/gameinput.idl stops at version 2. */
++
++#define KIND_GAMEPAD            0x00040000
++#define STATUS_CONNECTED        0x00000001
++#define ENUM_NONE               0
++#define ENUM_BLOCKING           2
++#define FAMILY_XBOXONE          1
++#define RUMBLE_LOW_AND_HIGH     0x00000003
++
++#define E_DEVICE_DISCONNECTED   ((HRESULT)0x838a0001)
++#define E_DEVICE_NOT_FOUND      ((HRESULT)0x838a0002)
++#define E_READING_NOT_FOUND     ((HRESULT)0x838a0003)
++#define E_FEEDBACK_UNSUPPORTED  ((HRESULT)0x838a0007)
++#define E_HAPTIC_INFO_NOT_FOUND ((HRESULT)0x838a000a)
++#define E_AGGREGATE_UNSUPPORTED ((HRESULT)0x838a000b)
++#define E_KIND_NOT_PRESENT      ((HRESULT)0x838a000c)
++
++#define PAD_MENU            0x00000001
++#define PAD_VIEW            0x00000002
++#define PAD_A               0x00000004
++#define PAD_B               0x00000008
++#define PAD_X               0x00000010
++#define PAD_Y               0x00000020
++#define PAD_DPAD_UP         0x00000040
++#define PAD_DPAD_DOWN       0x00000080
++#define PAD_DPAD_LEFT       0x00000100
++#define PAD_DPAD_RIGHT      0x00000200
++#define PAD_LEFT_SHOULDER   0x00000400
++#define PAD_RIGHT_SHOULDER  0x00000800
++#define PAD_LEFT_THUMB      0x00001000
++#define PAD_RIGHT_THUMB     0x00002000
++#define PAD_LAYOUT          0x00003fff
++
++static const GUID IID_unknown       = {0x00000000,0x0000,0x0000,{0xc0,0x00,0x00,0x00,0x00,0x00,0x00,0x46}};
++static const GUID IID_game_input_v3 = {0x20efc1c7,0x5d9a,0x43ba,{0xb2,0x6f,0xb8,0x07,0xfa,0x48,0x60,0x9c}};
++static const GUID IID_reading_v3    = {0xc81c4cde,0xed1a,0x4631,{0xa3,0x0f,0xc5,0x56,0xa6,0x24,0x1a,0x1f}};
++static const GUID IID_device_v3     = {0x63e2f38b,0xa399,0x4275,{0x8a,0xe7,0xd4,0xc6,0xe5,0x24,0xd1,0x2a}};
++static const GUID IID_dispatcher_v3 = {0x415eed2e,0x98cb,0x42c2,{0x8f,0x28,0xb9,0x46,0x01,0x07,0x4e,0x31}};
++
++struct device_id { BYTE value[32]; };
++struct version { UINT16 major, minor, build, revision; };
++
++struct gamepad_state
++{
++    UINT32 buttons;
++    float left_trigger, right_trigger;
++    float left_x, left_y, right_x, right_y;
++};
++
++struct gamepad_info
++{
++    UINT32 layout;
++    INT32 menu, view, a, b, c, x, y, z;
++    INT32 dpad_up, dpad_down, dpad_left, dpad_right;
++    INT32 left_shoulder, right_shoulder, left_thumb, right_thumb;
++    UINT32 extra_button_count, extra_axis_count;
++};
++
++struct device_info
++{
++    UINT16 vendor_id, product_id, revision;
++    UINT16 usage_page, usage_id;
++    struct version hardware_version, firmware_version;
++    struct device_id device_id, root_id;
++    INT32 family;
++    UINT32 supported_input;
++    UINT32 supported_rumble;
++    UINT32 supported_system_buttons;
++    GUID container_id;
++    const char *display_name;
++    const char *pnp_path;
++    const void *keyboard, *mouse, *sensors, *controller, *arcade_stick, *flight_stick;
++    const struct gamepad_info *gamepad;
++    const void *racing_wheel;
++    UINT32 force_feedback_count;
++    const void *force_feedback;
++    UINT32 input_report_count;
++    const void *input_reports;
++    UINT32 output_report_count;
++    const void *output_reports;
++};
++
++struct rumble_params { float low, high, left_trigger, right_trigger; };
++
++C_ASSERT( offsetof(struct device_info, device_id) == 0x1a );
++C_ASSERT( offsetof(struct device_info, family) == 0x5c );
++C_ASSERT( offsetof(struct device_info, supported_input) == 0x60 );
++C_ASSERT( sizeof(struct gamepad_state) == 28 );
++
++struct device;
++typedef void (CALLBACK *device_callback)( UINT64 token, void *context, struct device *device,
++                                          UINT64 timestamp, UINT32 current, UINT32 previous );
++
++struct device
++{
++    const void **vtbl;
++    LONG ref;
++    UINT index;
++    BOOL connected;
++    struct device_info info;
++};
++
++struct reading
++{
++    const void **vtbl;
++    LONG ref;
++    struct device *device;
++    UINT64 timestamp;
++    DWORD packet;
++    struct gamepad_state state;
++};
++
++struct object
++{
++    const void **vtbl;
++    LONG ref;
++};
++
++struct callback
++{
++    UINT64 token;
++    device_callback func;
++    void *context;
++    struct device *device;
++    UINT32 filter;
++    BOOL known[XUSER_MAX_COUNT];
++};
++
++static CRITICAL_SECTION cs;
++static CRITICAL_SECTION_DEBUG cs_debug =
++{
++    0, 0, &cs, { &cs_debug.ProcessLocksList, &cs_debug.ProcessLocksList }, 0, 0, { (DWORD_PTR)(__FILE__ ": cs") }
++};
++static CRITICAL_SECTION cs = { &cs_debug, -1, 0, 0, 0, 0 };
++
++static INIT_ONCE init_once = INIT_ONCE_STATIC_INIT;
++static struct device devices[XUSER_MAX_COUNT];
++static struct callback callbacks[16];
++static UINT64 next_token;
++static ULONGLONG last_scan;
++static LONG dispatcher_count;
++static HANDLE worker;
++static HANDLE dispatch_event;
++
++static const struct gamepad_info pad_info =
++{
++    PAD_LAYOUT,
++    4, 5, 7, 8, 0, 9, 10, 0,   /* menu, view, A, B, no C, X, Y, no Z */
++    11, 12, 13, 14,
++    15, 18, 17, 20,
++    0, 0,
++};
++
++static UINT64 now_us(void)
++{
++    LARGE_INTEGER count, freq;
++    QueryPerformanceCounter( &count );
++    QueryPerformanceFrequency( &freq );
++    return count.QuadPart / freq.QuadPart * 1000000 + count.QuadPart % freq.QuadPart * 1000000 / freq.QuadPart;
++}
++
++/* Reads which gamepads are connected. An empty slot is slow to ask, so ask once each second. */
++static void scan_devices( BOOL force )
++{
++    BOOL changed = FALSE;
++    BOOL connected[XUSER_MAX_COUNT];
++    ULONGLONG now = GetTickCount64();
++    XINPUT_STATE state;
++    UINT i;
++
++    EnterCriticalSection( &cs );
++    if (!force && last_scan && now - last_scan < 1000)
++    {
++        LeaveCriticalSection( &cs );
++        return;
++    }
++    last_scan = now;
++    LeaveCriticalSection( &cs );
++
++    for (i = 0; i < XUSER_MAX_COUNT; i++) connected[i] = !XInputGetState( i, &state );
++
++    EnterCriticalSection( &cs );
++    for (i = 0; i < XUSER_MAX_COUNT; i++)
++    {
++        if (devices[i].connected != connected[i]) TRACE( "gamepad %u connected %d\n", i, connected[i] );
++        if (devices[i].connected != connected[i]) changed = TRUE;
++        devices[i].connected = connected[i];
++    }
++    LeaveCriticalSection( &cs );
++    if (changed) SetEvent( dispatch_event );
++}
++
++/* Calls the callbacks for each change that they do not know yet. Holds no lock during a call. */
++static void deliver_changes( UINT64 only )
++{
++    struct callback copy;
++    BOOL current;
++    UINT i, j;
++
++    for (i = 0; i < ARRAY_SIZE(callbacks); i++)
++    {
++        for (j = 0; j < XUSER_MAX_COUNT; j++)
++        {
++            EnterCriticalSection( &cs );
++            copy = callbacks[i];
++            current = devices[j].connected;
++            if (!copy.token || (only && copy.token != only) || copy.known[j] == current ||
++                (copy.device && copy.device != &devices[j]))
++            {
++                LeaveCriticalSection( &cs );
++                continue;
++            }
++            callbacks[i].known[j] = current;
++            LeaveCriticalSection( &cs );
++
++            if (!(copy.filter & STATUS_CONNECTED)) continue;
++            TRACE( "token %#I64x, gamepad %u, connected %d\n", copy.token, j, current );
++            copy.func( copy.token, copy.context, &devices[j], now_us(),
++                       current ? STATUS_CONNECTED : 0, current ? 0 : STATUS_CONNECTED );
++        }
++    }
++}
++
++/* Looks for new gamepads. Without a dispatcher, the callbacks also come from this thread. */
++static DWORD CALLBACK worker_proc( void *arg )
++{
++    SetThreadDescription( GetCurrentThread(), L"wine_gameinput" );
++    for (;;)
++    {
++        scan_devices( FALSE );
++        if (!ReadNoFence( &dispatcher_count )) deliver_changes( 0 );
++        Sleep( 250 );
++    }
++    return 0;
++}
++
++static ULONG WINAPI static_AddRef( struct object *obj )
++{
++    return InterlockedIncrement( &obj->ref );
++}
++
++/* The devices and the main object live as long as the module. */
++static ULONG WINAPI static_Release( struct object *obj )
++{
++    return InterlockedDecrement( &obj->ref );
++}
++
++static HRESULT query_interface( struct object *obj, const GUID *expect, REFIID iid, void **out )
++{
++    if (!out) return E_POINTER;
++    if (IsEqualGUID( iid, &IID_unknown ) || IsEqualGUID( iid, expect ))
++    {
++        InterlockedIncrement( &obj->ref );
++        *out = obj;
++        return S_OK;
++    }
++    WARN( "%s not implemented\n", debugstr_guid( iid ) );
++    *out = NULL;
++    return E_NOINTERFACE;
++}
++
++/* device */
++
++static HRESULT WINAPI device_QueryInterface( struct device *device, REFIID iid, void **out )
++{
++    return query_interface( (struct object *)device, &IID_device_v3, iid, out );
++}
++
++static HRESULT WINAPI device_GetDeviceInfo( struct device *device, const struct device_info **info )
++{
++    *info = &device->info;
++    return S_OK;
++}
++
++static HRESULT WINAPI device_GetHapticInfo( struct device *device, void *info )
++{
++    return E_HAPTIC_INFO_NOT_FOUND;
++}
++
++static UINT32 WINAPI device_GetDeviceStatus( struct device *device )
++{
++    return device->connected ? STATUS_CONNECTED : 0;
++}
++
++static HRESULT WINAPI device_CreateForceFeedbackEffect( struct device *device, UINT32 motor, const void *params, void **effect )
++{
++    if (effect) *effect = NULL;
++    return E_FEEDBACK_UNSUPPORTED;
++}
++
++static bool WINAPI device_IsForceFeedbackMotorPoweredOn( struct device *device, UINT32 motor )
++{
++    return 0;
++}
++
++static void WINAPI device_SetForceFeedbackMotorGain( struct device *device, UINT32 motor, float gain )
++{
++}
++
++static WORD motor_speed( float value )
++{
++    if (!(value > 0.0f)) return 0;
++    return value >= 1.0f ? 65535 : (WORD)(value * 65535.0f);
++}
++
++static void WINAPI device_SetRumbleState( struct device *device, const struct rumble_params *params )
++{
++    XINPUT_VIBRATION vibration = {0};
++
++    if (params)
++    {
++        vibration.wLeftMotorSpeed = motor_speed( params->low );
++        vibration.wRightMotorSpeed = motor_speed( params->high );
++    }
++    XInputSetState( device->index, &vibration );
++}
++
++static HRESULT WINAPI device_DirectInputEscape( struct device *device, UINT32 command, const void *in, UINT32 in_size,
++                                                void *out, UINT32 out_size, UINT32 *written )
++{
++    if (written) *written = 0;
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI device_CreateInputMapper( struct device *device, void **mapper )
++{
++    FIXME( "stub!\n" );
++    if (mapper) *mapper = NULL;
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI device_GetExtraCount( struct device *device, UINT32 kind, UINT32 *count )
++{
++    if (count) *count = 0;
++    return kind == KIND_GAMEPAD ? S_OK : E_KIND_NOT_PRESENT;
++}
++
++static HRESULT WINAPI device_GetExtraIndexes( struct device *device, UINT32 kind, UINT32 count, BYTE *indexes )
++{
++    return kind == KIND_GAMEPAD ? S_OK : E_KIND_NOT_PRESENT;
++}
++
++static HRESULT WINAPI device_CreateRawDeviceReport( struct device *device, UINT32 id, UINT32 kind, void **report )
++{
++    if (report) *report = NULL;
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI device_SendRawDeviceOutput( struct device *device, void *report )
++{
++    return E_NOTIMPL;
++}
++
++static const void *device_vtbl[] =
++{
++    device_QueryInterface, static_AddRef, static_Release,
++    device_GetDeviceInfo,
++    device_GetHapticInfo,
++    device_GetDeviceStatus,
++    device_CreateForceFeedbackEffect,
++    device_IsForceFeedbackMotorPoweredOn,
++    device_SetForceFeedbackMotorGain,
++    device_SetRumbleState,
++    device_DirectInputEscape,
++    device_CreateInputMapper,
++    device_GetExtraCount,       /* axis */
++    device_GetExtraCount,       /* button */
++    device_GetExtraIndexes,     /* axis */
++    device_GetExtraIndexes,     /* button */
++    device_CreateRawDeviceReport,
++    device_SendRawDeviceOutput,
++};
++
++/* reading */
++
++static HRESULT WINAPI reading_QueryInterface( struct reading *reading, REFIID iid, void **out )
++{
++    return query_interface( (struct object *)reading, &IID_reading_v3, iid, out );
++}
++
++static ULONG WINAPI heap_Release( struct object *obj )
++{
++    ULONG ref = InterlockedDecrement( &obj->ref );
++    if (!ref) HeapFree( GetProcessHeap(), 0, obj );
++    return ref;
++}
++
++static UINT32 WINAPI reading_GetInputKind( struct reading *reading )
++{
++    return KIND_GAMEPAD;
++}
++
++static UINT64 WINAPI reading_GetTimestamp( struct reading *reading )
++{
++    return reading->timestamp;
++}
++
++static void WINAPI reading_GetDevice( struct reading *reading, struct device **device )
++{
++    InterlockedIncrement( &reading->device->ref );
++    *device = reading->device;
++}
++
++static UINT32 WINAPI reading_get_count( struct reading *reading )
++{
++    return 0;
++}
++
++static UINT32 WINAPI reading_get_array( struct reading *reading, UINT32 count, void *array )
++{
++    return 0;
++}
++
++static bool WINAPI reading_get_other( struct reading *reading, void *state )
++{
++    return 0;
++}
++
++static bool WINAPI reading_GetGamepadState( struct reading *reading, struct gamepad_state *state )
++{
++    *state = reading->state;
++    return 1;
++}
++
++static bool WINAPI reading_GetRawReport( struct reading *reading, void **report )
++{
++    if (report) *report = NULL;
++    return 0;
++}
++
++static const void *reading_vtbl[] =
++{
++    reading_QueryInterface, static_AddRef, heap_Release,
++    reading_GetInputKind,
++    reading_GetTimestamp,
++    reading_GetDevice,
++    reading_get_count, reading_get_array,   /* controller axes */
++    reading_get_count, reading_get_array,   /* controller buttons */
++    reading_get_count, reading_get_array,   /* controller switches */
++    reading_get_count, reading_get_array,   /* keys */
++    reading_get_other,                      /* mouse */
++    reading_get_other,                      /* sensors */
++    reading_get_other,                      /* arcade stick */
++    reading_get_other,                      /* flight stick */
++    reading_GetGamepadState,
++    reading_get_other,                      /* racing wheel */
++    reading_GetRawReport,
++};
++
++static float thumb_value( SHORT value )
++{
++    return value < 0 ? value / 32768.0f : value / 32767.0f;
++}
++
++static void convert_state( const XINPUT_GAMEPAD *pad, struct gamepad_state *state )
++{
++    static const struct { WORD xinput; UINT32 button; } map[] =
++    {
++        { XINPUT_GAMEPAD_START, PAD_MENU },
++        { XINPUT_GAMEPAD_BACK, PAD_VIEW },
++        { XINPUT_GAMEPAD_A, PAD_A },
++        { XINPUT_GAMEPAD_B, PAD_B },
++        { XINPUT_GAMEPAD_X, PAD_X },
++        { XINPUT_GAMEPAD_Y, PAD_Y },
++        { XINPUT_GAMEPAD_DPAD_UP, PAD_DPAD_UP },
++        { XINPUT_GAMEPAD_DPAD_DOWN, PAD_DPAD_DOWN },
++        { XINPUT_GAMEPAD_DPAD_LEFT, PAD_DPAD_LEFT },
++        { XINPUT_GAMEPAD_DPAD_RIGHT, PAD_DPAD_RIGHT },
++        { XINPUT_GAMEPAD_LEFT_SHOULDER, PAD_LEFT_SHOULDER },
++        { XINPUT_GAMEPAD_RIGHT_SHOULDER, PAD_RIGHT_SHOULDER },
++        { XINPUT_GAMEPAD_LEFT_THUMB, PAD_LEFT_THUMB },
++        { XINPUT_GAMEPAD_RIGHT_THUMB, PAD_RIGHT_THUMB },
++    };
++    UINT i;
++
++    state->buttons = 0;
++    for (i = 0; i < ARRAY_SIZE(map); i++) if (pad->wButtons & map[i].xinput) state->buttons |= map[i].button;
++    state->left_trigger = pad->bLeftTrigger / 255.0f;
++    state->right_trigger = pad->bRightTrigger / 255.0f;
++    state->left_x = thumb_value( pad->sThumbLX );
++    state->left_y = thumb_value( pad->sThumbLY );
++    state->right_x = thumb_value( pad->sThumbRX );
++    state->right_y = thumb_value( pad->sThumbRY );
++}
++
++static HRESULT read_device( struct device *device, const struct reading *after, struct reading **out )
++{
++    struct reading *reading;
++    XINPUT_STATE state;
++
++    if (!device->connected) return E_DEVICE_DISCONNECTED;
++    if (XInputGetState( device->index, &state ))
++    {
++        EnterCriticalSection( &cs );
++        device->connected = FALSE;
++        LeaveCriticalSection( &cs );
++        return E_DEVICE_DISCONNECTED;
++    }
++    if (after && after->device == device && after->packet == state.dwPacketNumber) return E_READING_NOT_FOUND;
++    if (!(reading = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*reading) ))) return E_OUTOFMEMORY;
++    reading->vtbl = reading_vtbl;
++    reading->ref = 1;
++    reading->device = device;
++    reading->timestamp = now_us();
++    reading->packet = state.dwPacketNumber;
++    convert_state( &state.Gamepad, &reading->state );
++    *out = reading;
++    return S_OK;
++}
++
++/* dispatcher */
++
++static HRESULT WINAPI dispatcher_QueryInterface( struct object *obj, REFIID iid, void **out )
++{
++    return query_interface( obj, &IID_dispatcher_v3, iid, out );
++}
++
++static ULONG WINAPI dispatcher_Release( struct object *obj )
++{
++    ULONG ref = heap_Release( obj );
++    if (!ref) InterlockedDecrement( &dispatcher_count );
++    return ref;
++}
++
++/* Returns TRUE if work remains. One call delivers everything, so nothing remains. */
++static bool WINAPI dispatcher_Dispatch( struct object *obj, UINT64 quota )
++{
++    deliver_changes( 0 );
++    return 0;
++}
++
++static HRESULT WINAPI dispatcher_OpenWaitHandle( struct object *obj, HANDLE *handle )
++{
++    if (!handle) return E_POINTER;
++    *handle = NULL;
++    if (!DuplicateHandle( GetCurrentProcess(), dispatch_event, GetCurrentProcess(), handle, 0, FALSE, DUPLICATE_SAME_ACCESS ))
++        return HRESULT_FROM_WIN32( GetLastError() );
++    return S_OK;
++}
++
++static const void *dispatcher_vtbl[] =
++{
++    dispatcher_QueryInterface, static_AddRef, dispatcher_Release,
++    dispatcher_Dispatch,
++    dispatcher_OpenWaitHandle,
++};
++
++/* main object */
++
++static HRESULT WINAPI input_QueryInterface( struct object *obj, REFIID iid, void **out )
++{
++    return query_interface( obj, &IID_game_input_v3, iid, out );
++}
++
++static UINT64 WINAPI input_GetCurrentTimestamp( struct object *obj )
++{
++    return now_us();
++}
++
++static HRESULT get_reading( struct device *device, UINT32 kind, const struct reading *after, struct reading **out )
++{
++    HRESULT hr;
++    UINT i;
++
++    if (!out) return E_POINTER;
++    *out = NULL;
++    if (!(kind & KIND_GAMEPAD)) return E_READING_NOT_FOUND;
++    if (device) return read_device( device, after, out );
++
++    scan_devices( FALSE );
++    for (i = 0; i < XUSER_MAX_COUNT; i++)
++    {
++        if (!devices[i].connected) continue;
++        if (SUCCEEDED(hr = read_device( &devices[i], after, out ))) return hr;
++    }
++    return E_READING_NOT_FOUND;
++}
++
++static HRESULT WINAPI input_GetCurrentReading( struct object *obj, UINT32 kind, struct device *device, struct reading **out )
++{
++    return get_reading( device, kind, NULL, out );
++}
++
++static HRESULT WINAPI input_GetNextReading( struct object *obj, struct reading *reference, UINT32 kind,
++                                            struct device *device, struct reading **out )
++{
++    return get_reading( device, kind, reference, out );
++}
++
++/* No history is kept. */
++static HRESULT WINAPI input_GetPreviousReading( struct object *obj, struct reading *reference, UINT32 kind,
++                                                struct device *device, struct reading **out )
++{
++    if (!out) return E_POINTER;
++    *out = NULL;
++    return E_READING_NOT_FOUND;
++}
++
++static HRESULT WINAPI input_RegisterReadingCallback( struct object *obj, struct device *device, UINT32 kind,
++                                                     void *context, void *func, UINT64 *token )
++{
++    FIXME( "device %p, kind %#x, stub!\n", device, kind );
++    if (token) *token = 0;
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI input_RegisterDeviceCallback( struct object *obj, struct device *device, UINT32 kind, UINT32 filter,
++                                                    UINT32 enumeration, void *context, device_callback func, UINT64 *token )
++{
++    struct callback *callback = NULL;
++    UINT64 id;
++    UINT i;
++
++    TRACE( "device %p, kind %#x, filter %#x, enumeration %u, context %p, func %p, token %p\n",
++           device, kind, filter, enumeration, context, func, token );
++
++    if (token) *token = 0;
++    if (!func) return E_INVALIDARG;
++    if (enumeration != ENUM_NONE) scan_devices( TRUE );
++
++    EnterCriticalSection( &cs );
++    for (i = 0; i < ARRAY_SIZE(callbacks) && !callback; i++) if (!callbacks[i].token) callback = &callbacks[i];
++    if (!callback)
++    {
++        LeaveCriticalSection( &cs );
++        return E_OUTOFMEMORY;
++    }
++    memset( callback, 0, sizeof(*callback) );
++    id = ++next_token;
++    /* only gamepads exist, so a callback for another kind never gets a call */
++    callback->filter = (kind & KIND_GAMEPAD) ? filter : 0;
++    callback->func = func;
++    callback->context = context;
++    callback->device = device;
++    if (enumeration == ENUM_NONE)
++        for (i = 0; i < XUSER_MAX_COUNT; i++) callback->known[i] = devices[i].connected;
++    callback->token = id;
++    if (!worker) worker = CreateThread( NULL, 0, worker_proc, NULL, 0, NULL );
++    LeaveCriticalSection( &cs );
++
++    if (token) *token = id;
++    if (enumeration == ENUM_BLOCKING) deliver_changes( id );
++    return S_OK;
++}
++
++static HRESULT WINAPI input_RegisterSystemButtonCallback( struct object *obj, struct device *device, UINT32 filter,
++                                                          void *context, void *func, UINT64 *token )
++{
++    FIXME( "device %p, filter %#x, stub!\n", device, filter );
++    if (token) *token = 0;
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI input_RegisterKeyboardLayoutCallback( struct object *obj, struct device *device,
++                                                            void *context, void *func, UINT64 *token )
++{
++    FIXME( "device %p, stub!\n", device );
++    if (token) *token = 0;
++    return E_NOTIMPL;
++}
++
++static bool WINAPI input_UnregisterCallback( struct object *obj, UINT64 token )
++{
++    bool found = 0;
++    UINT i;
++
++    TRACE( "token %#I64x\n", token );
++    if (!token) return 0;
++    EnterCriticalSection( &cs );
++    for (i = 0; i < ARRAY_SIZE(callbacks); i++)
++    {
++        if (callbacks[i].token != token) continue;
++        memset( &callbacks[i], 0, sizeof(callbacks[i]) );
++        found = 1;
++    }
++    LeaveCriticalSection( &cs );
++    return found;
++}
++
++static void WINAPI input_StopCallback( struct object *obj, UINT64 token )
++{
++    input_UnregisterCallback( obj, token );
++}
++
++static HRESULT WINAPI input_CreateDispatcher( struct object *obj, struct object **out )
++{
++    struct object *dispatcher;
++
++    TRACE( "out %p\n", out );
++    if (!out) return E_POINTER;
++    *out = NULL;
++    if (!(dispatcher = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*dispatcher) ))) return E_OUTOFMEMORY;
++    dispatcher->vtbl = dispatcher_vtbl;
++    dispatcher->ref = 1;
++    InterlockedIncrement( &dispatcher_count );
++    *out = dispatcher;
++    return S_OK;
++}
++
++static HRESULT WINAPI input_FindDeviceFromId( struct object *obj, const struct device_id *id, struct device **out )
++{
++    UINT i;
++
++    if (!out) return E_POINTER;
++    *out = NULL;
++    if (!id) return E_INVALIDARG;
++    for (i = 0; i < XUSER_MAX_COUNT; i++)
++    {
++        if (memcmp( id, &devices[i].info.device_id, sizeof(*id) )) continue;
++        InterlockedIncrement( &devices[i].ref );
++        *out = &devices[i];
++        return S_OK;
++    }
++    return E_DEVICE_NOT_FOUND;
++}
++
++static HRESULT WINAPI input_FindDeviceFromPlatformString( struct object *obj, const WCHAR *value, struct device **out )
++{
++    if (!out) return E_POINTER;
++    *out = NULL;
++    return E_DEVICE_NOT_FOUND;
++}
++
++static void WINAPI input_SetFocusPolicy( struct object *obj, UINT32 policy )
++{
++    TRACE( "policy %#x\n", policy );
++}
++
++static HRESULT WINAPI input_CreateAggregateDevice( struct object *obj, UINT32 kind, struct device_id *id )
++{
++    return E_AGGREGATE_UNSUPPORTED;
++}
++
++static HRESULT WINAPI input_DisableAggregateDevice( struct object *obj, const struct device_id *id )
++{
++    return E_AGGREGATE_UNSUPPORTED;
++}
++
++static const void *input_vtbl[] =
++{
++    input_QueryInterface, static_AddRef, static_Release,
++    input_GetCurrentTimestamp,
++    input_GetCurrentReading,
++    input_GetNextReading,
++    input_GetPreviousReading,
++    input_RegisterReadingCallback,
++    input_RegisterDeviceCallback,
++    input_RegisterSystemButtonCallback,
++    input_RegisterKeyboardLayoutCallback,
++    input_StopCallback,
++    input_UnregisterCallback,
++    input_CreateDispatcher,
++    input_FindDeviceFromId,
++    input_FindDeviceFromPlatformString,
++    input_SetFocusPolicy,
++    input_CreateAggregateDevice,
++    input_DisableAggregateDevice,
++};
++
++static struct object game_input = { input_vtbl, 0 };
++
++static BOOL CALLBACK init_devices( INIT_ONCE *once, void *param, void **context )
++{
++    static const char *names[XUSER_MAX_COUNT] = { "Xbox Controller", "Xbox Controller 2", "Xbox Controller 3", "Xbox Controller 4" };
++    HMODULE module;
++    UINT i;
++
++    /* the callbacks and the static objects need the module until the process ends */
++    GetModuleHandleExW( GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
++                        (const WCHAR *)init_devices, &module );
++    dispatch_event = CreateEventW( NULL, FALSE, FALSE, NULL );
++
++    for (i = 0; i < XUSER_MAX_COUNT; i++)
++    {
++        struct device_info *info = &devices[i].info;
++
++        devices[i].vtbl = device_vtbl;
++        devices[i].ref = 1;
++        devices[i].index = i;
++        info->vendor_id = 0x045e;
++        info->product_id = 0x02ff;
++        info->usage_page = 1;
++        info->usage_id = 5;
++        memcpy( info->device_id.value, "wine-gameinput-pad", 18 );
++        info->device_id.value[31] = i + 1;
++        info->root_id = info->device_id;
++        info->family = FAMILY_XBOXONE;
++        info->supported_input = KIND_GAMEPAD;
++        info->supported_rumble = RUMBLE_LOW_AND_HIGH;
++        info->display_name = names[i];
++        info->pnp_path = "";
++        info->gamepad = &pad_info;
++    }
++    return TRUE;
++}
++
++HRESULT WINAPI GameInputInitialize( REFIID iid, void **out )
++{
++    TRACE( "iid %s, out %p\n", debugstr_guid( iid ), out );
++
++    if (!out) return E_POINTER;
++    *out = NULL;
++    if (!IsEqualGUID( iid, &IID_game_input_v3 ))
++    {
++        FIXME( "interface %s is not supported\n", debugstr_guid( iid ) );
++        return E_NOINTERFACE;
++    }
++    InitOnceExecuteOnce( &init_once, init_devices, NULL, NULL );
++    InterlockedIncrement( &game_input.ref );
++    *out = &game_input;
++    return S_OK;
++}
