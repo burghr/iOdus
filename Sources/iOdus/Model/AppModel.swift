@@ -1405,6 +1405,7 @@ final class AppModel: ObservableObject {
                 reportSettings.anyGame.toggle()
                 objectWillChange.send()
             case .exportLogs: exportLogs()
+            case .support: NSWorkspace.shared.open(Self.supportURL)
             default: break
             }
         case .friends:
@@ -1459,6 +1460,9 @@ final class AppModel: ObservableObject {
             if let game = game(id) { confirmReport(game) }
         }
     }
+
+    /// Settings > About > Support iOdus.
+    static let supportURL = URL(string: "https://ko-fi.com/burghr")!
 
     func back() {
         if stream != nil {
@@ -2161,7 +2165,7 @@ enum DetailAction: Int, CaseIterable {
 
 enum SettingsRow: Int, CaseIterable {
     case account, installFolder, downloadLimit, rescan, fullScreen, performance, appUpdate, releaseNotes, updates, prereleases, runtime, vcRuntime,
-         backend, exportLogs, about, offlinePC, askReport, reportAnyGame
+         backend, exportLogs, about, support, offlinePC, askReport, reportAnyGame
 }
 
 /// The state of the in-app update (Settings > Updates).
@@ -2220,7 +2224,7 @@ enum SettingsCategory: Int, CaseIterable, SettingsTab {
         case .runtimes: [.runtime, .vcRuntime]
         case .updates: [.appUpdate, .releaseNotes, .updates, .prereleases]
         case .reports: [.askReport, .reportAnyGame]
-        case .about: [.about, .backend, .exportLogs]
+        case .about: [.about, .backend, .exportLogs, .support]
         }
     }
 }

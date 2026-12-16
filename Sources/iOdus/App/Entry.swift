@@ -173,6 +173,11 @@ enum Snapshot {
             prompt.stage = .signOut
             prompt.focus = 1
             model.installPrompt = prompt
+        case "settings-about":
+            model.stack = [.home, .settings]
+            model.settingsCategory = SettingsCategory.about.rawValue
+            model.settingsFocus = .rows
+            model.settingsIndex = 3     // Support iOdus
         case "settings-updates":
             model.stack = [.home, .settings]
             model.settingsCategory = SettingsCategory.updates.rawValue

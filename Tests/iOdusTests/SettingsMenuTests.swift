@@ -90,6 +90,11 @@ final class SettingsMenuTests: XCTestCase {
         XCTAssertEqual(model.focusedSettingsRow, .appUpdate)
     }
 
+    func testTheAboutCategoryEndsWithTheSupportLink() {
+        XCTAssertEqual(SettingsCategory.about.rows, [.about, .backend, .exportLogs, .support])
+        XCTAssertEqual(AppModel.supportURL.absoluteString, "https://ko-fi.com/burghr")
+    }
+
     func testTheUpdatesCategoryHasTheReleaseNotesRow() {
         XCTAssertEqual(SettingsCategory.updates.rows, [.appUpdate, .releaseNotes, .updates, .prereleases])
         let model = model()

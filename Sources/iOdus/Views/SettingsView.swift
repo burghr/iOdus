@@ -181,6 +181,10 @@ struct SettingsView: View {
             return ("doc.zipper", "Export logs",
                     ["Makes a zip file on the Desktop for a bug report, without passwords, tokens, or account names."],
                     model.exportingLogs ? "Exporting…" : "Export")
+        case .support:
+            return ("heart", "Support iOdus",
+                    ["I build iOdus in my free time, and it takes a lot of it. If you enjoy it, you can buy me a coffee.",
+                     "No obligation and no perks, only my sincere thanks."], "Open Ko-fi")
         case .about:
             let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
             return ("info.circle", "About iOdus",
