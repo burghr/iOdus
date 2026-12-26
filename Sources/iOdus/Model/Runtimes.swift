@@ -91,6 +91,8 @@ enum RuntimeFamily: Int, CaseIterable, Comparable {
 
     static func < (a: RuntimeFamily, b: RuntimeFamily) -> Bool { a.rawValue < b.rawValue }
 
+    var requiresRosetta: Bool { self == .d3dmetal }
+
     var title: String {
         switch self {
         case .d3dmetal: return "D3DMetal · Rosetta 2"

@@ -940,9 +940,8 @@ final class AppModel: ObservableObject {
             showToast(stub.note(for: game.title), seconds: 7)
             return
         }
-        if !hasReadyRuntime || RosettaStatus.detect() == .missing, openSetup() {
-            return
-        }
+        let runtime = runtime(for: game)
+        if openSetup(for: runtime) { return }
         if let reason = runtimeInstallBlock(game) {
             showToast(reason, seconds: 6)
             return
@@ -975,7 +974,6 @@ final class AppModel: ObservableObject {
                 ?? PlayedTitle(titleId: titleId, name: game.title, lastPlayed: nil, currentGamerscore: 0,
                                totalGamerscore: nil, achievementsUnlocked: 0)
         }
-        let runtime = runtime(for: game)
         var options = gameOptions.options(game.id)
         if let metal = TestSwitches.metalBackend() { options.metalBackend = metal }
         // The button changes to "Starting…" now; the start itself takes a moment.
@@ -1037,7 +1035,7 @@ final class AppModel: ObservableObject {
             showToast("Stop the game first.")
             return
         }
-        if runtime.id == GameRuntime.gptkID, !GPTKRelease.pinned.isInstalled(in: setupRoot), openSetup() { return }
+        if openSetup(for: runtime) { return }
         if let problem = runtime.problem {
             showToast(problem, seconds: 8)
             return

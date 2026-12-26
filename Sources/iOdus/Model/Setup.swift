@@ -127,10 +127,10 @@ struct SetupFlow: Equatable {
     /// so that the screen can tell why games do not start.
     /// `offerRuntimes` shows the runtimes step also when a runtime is ready
     /// (at the start, when the recommended runtime is missing).
-    static func steps(rosetta: RosettaStatus, runtimeReady: Bool,
+    static func steps(rosetta: RosettaStatus, runtimeReady: Bool, family: RuntimeFamily = .d3dmetal,
                       offerRuntimes: Bool = false, vcRuntime: Bool = false) -> [SetupStep] {
         var list: [SetupStep] = []
-        if rosetta == .missing { list.append(.rosetta) }
+        if rosetta == .missing && family.requiresRosetta { list.append(.rosetta) }
         if rosetta == .notAppleSilicon { return [.runtimes] }
         if !runtimeReady || offerRuntimes { list.append(.runtimes) }
         if vcRuntime { list.append(.vcRuntime) }
@@ -202,13 +202,16 @@ extension AppModel {
     /// Opens the setup with the steps that are still to do. Returns false when nothing is left.
     /// `optional` offers the recommended runtime and the Visual C++ step (at the start, not from Play).
     @discardableResult
-    func openSetup(rosetta: RosettaStatus = RosettaStatus.detect(), optional: Bool = false) -> Bool {
+    func openSetup(for runtime: GameRuntime? = nil, rosetta: RosettaStatus = RosettaStatus.detect(),
+                   optional: Bool = false) -> Bool {
+        // Play resolves per-game overrides and recipes. Startup uses the default runtime.
+        let family = (runtime ?? defaultRuntime).family
         let defaults = UserDefaults.standard
         let choices = setupChoices()
         let recommendedMissing = choices.first.map { !$0.installed } ?? false
         let offer = optional && !demo && recommendedMissing && !defaults.bool(forKey: Self.skippedWineKey)
         let vcWanted = optional && !demo && !AppSettings.vcRuntimeWanted && !defaults.bool(forKey: Self.skippedVCKey)
-        let steps = SetupFlow.steps(rosetta: rosetta, runtimeReady: hasReadyRuntime,
+        let steps = SetupFlow.steps(rosetta: rosetta, runtimeReady: hasReadyRuntime, family: family,
                                     offerRuntimes: offer, vcRuntime: vcWanted)
         guard !steps.isEmpty else {
             setup = nil
@@ -282,7 +285,8 @@ extension AppModel {
         if flow.step == nil {
             setup = nil
             setupTask = nil
-            if hasReadyRuntime && RosettaStatus.detect() != .missing {
+            let needsRosetta = flow.steps.last == .rosetta || defaultRuntime.family.requiresRosetta
+            if hasReadyRuntime && (!needsRosetta || RosettaStatus.detect() != .missing) {
                 UserDefaults.standard.removeObject(forKey: Self.postponedKey)
                 showToast("The setup is complete. You can play your installed games now.", seconds: 5)
             }
