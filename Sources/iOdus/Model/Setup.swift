@@ -285,7 +285,7 @@ extension AppModel {
         if flow.step == nil {
             setup = nil
             setupTask = nil
-            let needsRosetta = flow.steps.last == .rosetta || defaultRuntime.family.requiresRosetta
+            let needsRosetta = flow.steps.contains(.rosetta) || defaultRuntime.family.requiresRosetta
             if hasReadyRuntime && (!needsRosetta || RosettaStatus.detect() != .missing) {
                 UserDefaults.standard.removeObject(forKey: Self.postponedKey)
                 showToast("The setup is complete. You can play your installed games now.", seconds: 5)
