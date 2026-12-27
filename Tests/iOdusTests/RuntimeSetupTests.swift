@@ -248,18 +248,52 @@ final class SetupModelTests: XCTestCase {
         XCTAssertTrue(UserDefaults.standard.bool(forKey: AppModel.skippedVCKey))
     }
 
+    func testNativeDefaultDoesNotAskForRosettaAtStartup() throws {
+        let model = model()
+        try makeRuntimeReady()
+        var native = GameRuntime.standard
+        native.signedLoaderLink = root.appendingPathComponent("wine")
+        model.runtimes = [native]
+        XCTAssertFalse(model.openSetup(rosetta: .missing, optional: true))
+        XCTAssertNil(model.setup)
+    }
+
+    func testPlayChecksTheSelectedRuntimeInsteadOfTheDefault() throws {
+        let model = model()
+        try makeRuntimeReady()
+        let intel = GameRuntime.standard
+        var native = intel
+        native.signedLoaderLink = root.appendingPathComponent("wine")
+        model.runtimes = [intel]
+        XCTAssertFalse(model.openSetup(for: native, rosetta: .missing))
+        model.runtimes = [native]
+        XCTAssertTrue(model.openSetup(for: intel, rosetta: .missing))
+        XCTAssertEqual(model.setup?.steps, [.rosetta])
+        XCTAssertFalse(model.openSetup(for: intel, rosetta: .installed))
+    }
+
+    func testMissingNativeRuntimeStillOffersInstallation() {
+        XCTAssertEqual(SetupFlow.steps(rosetta: .missing, runtimeReady: false, family: .fex), [.runtimes])
+        XCTAssertEqual(SetupFlow.steps(rosetta: .missing, runtimeReady: true, family: .fex,
+                                       vcRuntime: true), [.vcRuntime])
+    }
+
     func testOpenSetupOnlyWithStepsLeft() throws {
         let model = model()
         XCTAssertTrue(model.openSetup(rosetta: .installed))
         XCTAssertEqual(model.setup?.steps, [.runtimes])
         XCTAssertFalse(model.isTyping, "The setup takes the input")
 
+        try makeRuntimeReady()
+        XCTAssertFalse(model.openSetup(rosetta: .installed), "Nothing left to do")
+        XCTAssertNil(model.setup)
+    }
+
+    private func makeRuntimeReady() throws {
         let wine = GPTKRelease.wine64(inApp: GPTKRelease.pinned.installedApp(in: root))
         try FileManager.default.createDirectory(at: wine.deletingLastPathComponent(), withIntermediateDirectories: true)
         try "#!/bin/sh\n".write(to: wine, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: wine.path)
-        XCTAssertFalse(model.openSetup(rosetta: .installed), "Nothing left to do")
-        XCTAssertNil(model.setup)
     }
 
     func testInstallNeedsACheckedRuntimeAndTheLicense() {
